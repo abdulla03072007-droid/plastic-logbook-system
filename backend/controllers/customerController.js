@@ -1,5 +1,5 @@
 const Customer = require("../models/Customer");
-const Payment = require("../models/Payment");
+const { syncCustomerLedger } = require("../services/ledgerService");
 
 // CREATE CUSTOMER
 exports.createCustomer = async (req, res) => {
@@ -30,45 +30,19 @@ exports.getAllCustomers = async (req, res) => {
     let query = { adminId: req.admin.id };
 
     if (search) {
+      const safeSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       query.$or = [
-        { customerName: { $regex: search, $options: "i" } },
-        { shopName: { $regex: search, $options: "i" } }
+        { customerName: { $regex: safeSearch, $options: "i" } },
+        { shopName: { $regex: safeSearch, $options: "i" } }
       ];
     }
 
     const customers = await Customer.find(query).sort({ customerName: 1 });
-    
-    // MASTER SYNC: Recalculate balances on the fly to fix existing data
-    const syncedCustomers = await Promise.all(customers.map(async (c) => {
-      // DEEP DIAGNOSTIC SEARCH: Find ANY payment matching this name in the whole system
-      // We do this to rescue records that might be missing the adminId link
-      const txns = await Payment.find({ 
-        $or: [
-          { customerId: c._id },
-          { customerName: { $regex: new RegExp("^" + c.customerName.trim() + "$", "i") } }
-        ]
-        // Temporarily removed adminId filter to rescue "orphaned" records
-      });
-
-      // CLEAN & SUM
-      const totalBills = txns.reduce((sum, t) => sum + (Math.max(0, t.totalBill || 0)), 0);
-      const totalPaid = txns.reduce((sum, t) => sum + (Math.max(0, t.paidAmount || 0)), 0);
-      const calculatedDue = totalBills - totalPaid;
-      
-      // AUTO-RESCUE: If we found them, link them to the current admin so they aren't lost again
-      if (txns.length > 0) {
-        await Payment.updateMany(
-          { _id: { $in: txns.map(t => t._id) }, adminId: { $exists: false } },
-          { adminId: req.admin.id }
-        );
-      }
-
-      if (c.totalDue !== calculatedDue) {
-        c.totalDue = calculatedDue;
-        await c.save();
-      }
-      return c;
-    }));
+    const syncedCustomers = await Promise.all(
+      customers.map(async (customer) =>
+        (await syncCustomerLedger(req.admin.id, customer._id)) || customer
+      )
+    );
 
     return res.status(200).json({ success: true, customers: syncedCustomers });
   } catch (error) {

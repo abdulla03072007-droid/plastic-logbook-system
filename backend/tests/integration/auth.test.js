@@ -124,4 +124,46 @@ describe('Auth API - Integration Tests', () => {
     });
   });
 
+  describe('POST /api/auth/forgot-password & /api/auth/reset-password', () => {
+    beforeEach(async () => {
+      await request(app)
+        .post('/api/auth/register')
+        .send({ username: 'resetowner', password: 'OldPass@123', email: 'owner@shop.test' });
+    });
+
+    it('rejects mismatched username/email and allows resetting password with a valid token', async () => {
+      const mismatch = await request(app)
+        .post('/api/auth/forgot-password')
+        .send({ username: 'resetowner', email: 'wrong@shop.test' });
+      expect(mismatch.statusCode).toBe(400);
+
+      const forgot = await request(app)
+        .post('/api/auth/forgot-password')
+        .send({ username: 'resetowner', email: 'owner@shop.test' });
+      expect(forgot.statusCode).toBe(200);
+      expect(forgot.body.resetToken).toBeDefined();
+
+      const badReset = await request(app)
+        .post('/api/auth/reset-password')
+        .send({ token: 'invalid-token', newPassword: 'NewPass@456' });
+      expect(badReset.statusCode).toBe(400);
+
+      const reset = await request(app)
+        .post('/api/auth/reset-password')
+        .send({ token: forgot.body.resetToken, newPassword: 'NewPass@456' });
+      expect(reset.statusCode).toBe(200);
+
+      const oldLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'resetowner', password: 'OldPass@123' });
+      expect(oldLogin.statusCode).toBe(401);
+
+      const newLogin = await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'resetowner', password: 'NewPass@456' });
+      expect(newLogin.statusCode).toBe(200);
+      expect(newLogin.body.token).toBeDefined();
+    });
+  });
+
 });

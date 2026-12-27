@@ -18,6 +18,11 @@ const purchaseSchema = new mongoose.Schema(
     },
     items: [
       {
+        productId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Product",
+          default: null
+        },
         productName: {
           type: String,
           required: true,
@@ -40,6 +45,10 @@ const purchaseSchema = new mongoose.Schema(
         }
       }
     ],
+    syncStock: {
+      type: Boolean,
+      default: true
+    },
     grandTotal: {
       type: Number,
       required: true,
@@ -58,5 +67,7 @@ const purchaseSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+purchaseSchema.index({ adminId: 1, purchaseDate: -1 });
 
 module.exports = mongoose.model("Purchase", purchaseSchema);

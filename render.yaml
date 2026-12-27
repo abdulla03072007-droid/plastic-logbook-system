@@ -3,7 +3,7 @@ services:
     name: plastic-logbook-system
     runtime: node
     rootDir: .
-    buildCommand: cd frontend && npm install && CI=false npm run build && cd ../backend && npm install
+    buildCommand: cd frontend && npm install && CI=false GENERATE_SOURCEMAP=false npm run build && cd ../backend && npm install && ((python3 -m venv .venv && .venv/bin/pip install --no-cache-dir gtts) || pip3 install --user --break-system-packages gtts || pip3 install --user gtts || true)
     startCommand: node backend/server.js
     envVars:
       - key: NODE_ENV
@@ -14,3 +14,9 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-4-live
+      - key: GEMINI_TEXT_MODEL
+        value: gemini-3.5-flash-lite

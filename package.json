@@ -1,7 +1,7 @@
 {
   "name": "plastic-logbook-system",
   "version": "1.0.0",
-  "description": "Multi-tenant business management application",
+  "description": "Multi-tenant business management application for all stores and products",
   "main": "electron/main.js",
   "scripts": {
     "start": "node backend/server.js",
@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "com.plasticlogbook.app",
-    "productName": "Plastic Logbook System",
+    "productName": "Smart Logbook",
     "directories": {
       "output": "dist-electron"
     },

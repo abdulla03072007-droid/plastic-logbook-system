@@ -15,7 +15,8 @@ const customerSchema = new mongoose.Schema(
 
     shopName: {
       type: String,
-      required: true
+      default: "",
+      trim: true
     },
 
     phoneNumber: {
@@ -25,7 +26,8 @@ const customerSchema = new mongoose.Schema(
 
     address: {
       type: String,
-      required: true
+      default: "",
+      trim: true
     },
     profileImage: {
       type: String,
@@ -35,11 +37,18 @@ const customerSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    openingBalance: {
+      type: Number,
+      default: undefined,
+    },
   },
   {
     timestamps: true
   }
 );
+
+customerSchema.index({ adminId: 1, customerName: 1 });
+customerSchema.index({ adminId: 1, totalDue: -1 });
 
 module.exports = mongoose.model(
   "Customer",

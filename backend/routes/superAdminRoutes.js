@@ -10,6 +10,8 @@ router.put("/setup", authMiddleware, superAdminController.setupSuperAdmin);
 // Protected super admin routes
 router.use(authMiddleware, superAdminMiddleware);
 router.get("/tenants", superAdminController.getTenants);
+router.get("/tenants/:id/overview", superAdminController.getTenantOverview);
+router.put("/tenants/:id/password", superAdminController.resetTenantPassword);
 router.delete("/tenants/:id", superAdminController.deleteTenant);
 
 module.exports = router;

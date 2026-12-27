@@ -14,7 +14,7 @@ function createWindow() {
       contextIsolation: false
     },
     icon: path.join(__dirname, '../frontend/public/logo512.png'),
-    title: "Plastic Logbook System"
+    title: "Smart Logbook"
   });
 
   // Load the express server URL

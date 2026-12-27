@@ -43,4 +43,7 @@ const productSchema = new mongoose.Schema(
   }
 );
 
+productSchema.index({ adminId: 1, productName: 1 });
+productSchema.index({ adminId: 1, price: 1 });
+
 module.exports = mongoose.model("Product", productSchema);

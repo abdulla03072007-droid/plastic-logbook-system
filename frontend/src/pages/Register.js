@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { authAPI } from "../services/api";
+import { CheckIcon } from "../components/Icons";
+import { validateEmail, validateMeaningfulText } from "../utils/validation";
 import "../styles/Login.css";
 
 function Register() {
@@ -24,14 +26,15 @@ function Register() {
     e.preventDefault();
     setError("");
 
-    if (!username || !password || !email) {
-      setError("Please fill in all fields.");
-      return;
-    }
+    const userCheck = validateMeaningfulText(username, "Username", { minLen: 3, minLetters: 2 });
+    if (!userCheck.valid) { setError(userCheck.message); return; }
+    if (!password || password.length < 6) { setError("Password must be at least 6 characters."); return; }
+    const emailCheck = validateEmail(email, { required: true });
+    if (!emailCheck.valid) { setError(emailCheck.message); return; }
 
     setLoading(true);
     try {
-      const res = await authAPI.register(username, password, email);
+      const res = await authAPI.register(userCheck.value, password, emailCheck.value);
 
       // Save credentials so ProtectedRoute & Sidebar can use them
       localStorage.setItem("token", res.data.token);
@@ -53,18 +56,27 @@ function Register() {
       {/* ── Left: Branding ─────────────────────────────── */}
       <div className="login-branding">
         <div className="login-brand-content">
-          <span className="login-logo">🏪</span>
-          <h1 className="login-brand-title">Plastic&nbsp;Logbook</h1>
+          <div className="login-logo-container" style={{ 
+            background: 'white', 
+            padding: '12px', 
+            borderRadius: '20px', 
+            display: 'inline-flex', 
+            marginBottom: '20px',
+            boxShadow: '0 10px 25px rgba(0,0,0,0.1)'
+          }}>
+            <img src="/logo_premium.png?v=3" alt="Smart Logbook" style={{ width: '60px', height: '60px' }} />
+          </div>
+          <h1 className="login-brand-title">Smart&nbsp;Logbook</h1>
           <p className="login-brand-desc">
-            A professional business management system built for
-            plastic product suppliers — manage inventory, customers,
-            and payments all in one place.
+            An all-in-one business management ecosystem built for
+            all types of stores &amp; wholesalers — manage any product
+            inventory, customers, and financial collections with ease.
           </p>
           <div className="login-features">
-            <div className="login-feature">✓ Product Inventory Management</div>
-            <div className="login-feature">✓ Customer Tracking &amp; History</div>
-            <div className="login-feature">✓ Payment &amp; Due Management</div>
-            <div className="login-feature">✓ Business Reports &amp; Analytics</div>
+            <div className="login-feature"><span className="login-feature-dot"><CheckIcon size={14} /></span> Product Inventory &amp; Low-Stock Alerts</div>
+            <div className="login-feature"><span className="login-feature-dot"><CheckIcon size={14} /></span> Customer Directory &amp; Balance Ledger</div>
+            <div className="login-feature"><span className="login-feature-dot"><CheckIcon size={14} /></span> Instant Payment Receipts &amp; Purchase PDF</div>
+            <div className="login-feature"><span className="login-feature-dot"><CheckIcon size={14} /></span> Bilingual Voice &amp; Text AI Assistant</div>
           </div>
         </div>
       </div>
@@ -73,8 +85,8 @@ function Register() {
       <div className="login-form-panel">
         <div className="login-box">
           <div className="login-header">
-            <h2 className="login-title">Create Account ✨</h2>
-            <p className="login-subtitle">Register a new admin account</p>
+            <h2 className="login-title">Create account</h2>
+            <p className="login-subtitle">Set up your Smart Logbook admin workspace</p>
           </div>
 
           {error && (
@@ -134,7 +146,7 @@ function Register() {
           </form>
 
           <p className="login-footer" style={{ marginTop: "20px" }}>
-            Already have an account? <Link to="/" style={{ color: "var(--primary)", fontWeight: "600" }}>Sign In</Link>
+            Already have an account? <Link to="/login" style={{ color: "var(--primary)", fontWeight: "600" }}>Sign In</Link>
           </p>
         </div>
       </div>

@@ -2,7 +2,7 @@ const Admin = require("../models/Admin");
 
 const superAdminMiddleware = async (req, res, next) => {
   try {
-    const admin = await Admin.findById(req.admin.id);
+    const admin = await Admin.findById(req.admin.actorId || req.admin.id);
     
     if (!admin || !admin.isSuperAdmin) {
       return res.status(403).json({

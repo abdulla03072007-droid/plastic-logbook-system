@@ -18,9 +18,28 @@ const paymentSchema = new mongoose.Schema(
       trim: true
     },
 
+    items: {
+      type: [
+        {
+          productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+          productName: { type: String, required: true, trim: true },
+          quantity: { type: Number, required: true, min: 1 },
+          unitPrice: { type: Number, required: true, min: 0 },
+          lineTotal: { type: Number, required: true, min: 0 },
+        },
+      ],
+      default: undefined,
+    },
+
+    idempotencyKey: {
+      type: String,
+      trim: true,
+    },
+
     shopName: {
       type: String,
-      required: true
+      default: "",
+      trim: true
     },
 
     totalBill: {
@@ -54,6 +73,13 @@ const paymentSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+paymentSchema.index(
+  { adminId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } }
+);
+paymentSchema.index({ adminId: 1, paymentDate: -1 });
+paymentSchema.index({ adminId: 1, customerId: 1, createdAt: -1 });
 
 module.exports = mongoose.model(
   "Payment",

@@ -17,12 +17,21 @@ const api = axios.create({
   }
 });
 
-// Add token to requests
+// Add token & active Super Admin store context to requests
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  try {
+    const rawTenant = sessionStorage.getItem("activeTenant");
+    if (rawTenant && !String(config.url || "").startsWith("/superadmin")) {
+      const tenant = JSON.parse(rawTenant);
+      if (tenant?.id) {
+        config.headers["x-tenant-id"] = tenant.id;
+      }
+    }
+  } catch {}
   return config;
 });
 
@@ -33,7 +42,12 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem("token");
       localStorage.removeItem("admin");
-      window.location.href = "/";
+      try {
+        if (window.location.pathname !== "/login" && window.location.pathname !== "/") {
+          sessionStorage.setItem("sessionExpired", "1");
+        }
+      } catch {}
+      window.location.href = "/login";
     }
     return Promise.reject(error);
   }
@@ -45,6 +59,10 @@ export const authAPI = {
     api.post("/auth/login", { username, password }),
   register: (username, password, email) =>
     api.post("/auth/register", { username, password, email }),
+  forgotPassword: (username, email) =>
+    api.post("/auth/forgot-password", { username, email }),
+  resetPassword: (token, newPassword) =>
+    api.post("/auth/reset-password", { token, newPassword }),
   getMe: () => api.get("/auth/me"),
   updateProfile: (data) => api.put("/auth/profile", data)
 };
@@ -52,6 +70,7 @@ export const authAPI = {
 // ==================== PRODUCT ENDPOINTS ====================
 export const productAPI = {
   createProduct: (data) => api.post("/products/add", data),
+  bulkImport: (products) => api.post("/products/bulk-import", { products }),
   getAllProducts: (search = "") =>
     api.get("/products", { params: { search } }),
   getProductById: (id) => api.get(`/products/${id}`),
@@ -82,7 +101,9 @@ export const paymentAPI = {
 // ==================== PURCHASE ENDPOINTS ====================
 export const purchaseAPI = {
   addPurchase: (data) => api.post("/purchases/add", data),
+  scanBill: (imageBase64, mimeType) => api.post("/purchases/scan-bill", { imageBase64, mimeType }),
   getPurchases: () => api.get("/purchases"),
+  payDue: (id, amount) => api.post(`/purchases/${id}/pay`, { amount }),
   updatePurchase: (id, data) => api.put(`/purchases/update/${id}`, data),
   deletePurchase: (id) => api.delete(`/purchases/delete/${id}`)
 };
@@ -92,14 +113,35 @@ export const reportAPI = {
   getDailySalesReport: () => api.get("/reports/daily-sales"),
   getMonthlySalesReport: () => api.get("/reports/monthly-sales"),
   getCreditPendingReport: () => api.get("/reports/credit-pending"),
-  getDashboardStats: () => api.get("/reports/dashboard-stats")
+  getDashboardStats: () => api.get("/reports/dashboard-stats"),
+  getAnalytics: () => api.get("/reports/analytics"),
 };
 
 // ==================== SUPER ADMIN ENDPOINTS ====================
 export const superAdminAPI = {
   getTenants: () => api.get("/superadmin/tenants"),
+  getTenantOverview: (id) => api.get(`/superadmin/tenants/${id}/overview`),
+  resetTenantPassword: (id, newPassword) => api.put(`/superadmin/tenants/${id}/password`, { newPassword }),
   setupSuperAdmin: () => api.put("/superadmin/setup"),
   deleteTenant: (id) => api.delete(`/superadmin/tenants/${id}`)
+};
+
+// ==================== AI ASSISTANT ENDPOINTS ====================
+export const aiAPI = {
+  chat: (message, sessionId, language) =>
+    api.post("/ai/chat", { message, sessionId, language }),
+  getConversation: () => api.get("/ai/conversation"),
+  getSession: (sessionId) => api.get(`/ai/session/${encodeURIComponent(sessionId)}`),
+  clearConversation: () => api.delete("/ai/conversation"),
+  clearSession: (sessionId) => api.delete(`/ai/session/${encodeURIComponent(sessionId)}`),
+  getMemories: () => api.get("/ai/memories"),
+  addMemory: (key, value, category) =>
+    api.post("/ai/memories", { key, value, category }),
+  toggleMemory: (id, isEnabled) =>
+    api.patch(`/ai/memories/${id}`, { isEnabled }),
+  deleteMemory: (id) => api.delete(`/ai/memories/${id}`),
+  executeAction: (actionType, details, idempotencyKey) =>
+    api.post("/ai/execute-action", { actionType, details, idempotencyKey }),
 };
 
 export default api;

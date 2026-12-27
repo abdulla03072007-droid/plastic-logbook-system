@@ -1,6 +1,6 @@
 {
   "appId": "com.plasticlogbook.mobile",
-  "appName": "Plastic Logbook",
+  "appName": "Smart Logbook",
   "webDir": "build",
   "bundledWebRuntime": false
 }

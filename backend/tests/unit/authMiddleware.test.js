@@ -5,6 +5,7 @@
 process.env.JWT_SECRET = 'test_jwt_secret_unit';
 
 const jwt = require('jsonwebtoken');
+const Admin = require('../../models/Admin');
 const authMiddleware = require('../../middleware/authMiddleware');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -92,6 +93,46 @@ describe('Auth Middleware - Unit Tests', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it('allows Super Admin to scope req.admin.id via x-tenant-id and blocks non-super-admins', async () => {
+    const superId = '64abc123456789012345aaaa';
+    const regularId = '64abc123456789012345bbbb';
+    const targetId = '64abc123456789012345cccc';
+
+    const findSpy = jest.spyOn(Admin, 'findById').mockImplementation((id) => ({
+      select: () => ({
+        lean: async () => {
+          if (id === superId) return { _id: superId, isSuperAdmin: true };
+          if (id === regularId) return { _id: regularId, isSuperAdmin: false };
+          if (id === targetId) return { _id: targetId, username: 'abdul' };
+          return null;
+        },
+      }),
+    }));
+
+    try {
+      const nextOk = jest.fn();
+      const resOk = mockRes();
+      await authMiddleware(
+        { headers: { authorization: `Bearer ${signToken({ id: superId })}`, 'x-tenant-id': targetId } },
+        resOk,
+        nextOk
+      );
+      expect(nextOk).toHaveBeenCalledTimes(1);
+
+      const nextDenied = jest.fn();
+      const resDenied = mockRes();
+      await authMiddleware(
+        { headers: { authorization: `Bearer ${signToken({ id: regularId })}`, 'x-tenant-id': targetId } },
+        resDenied,
+        nextDenied
+      );
+      expect(nextDenied).not.toHaveBeenCalled();
+      expect(resDenied.status).toHaveBeenCalledWith(403);
+    } finally {
+      findSpy.mockRestore();
+    }
   });
 
 });
