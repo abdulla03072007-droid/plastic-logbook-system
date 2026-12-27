@@ -27,6 +27,7 @@ const COPY = {
     ctaSecondaryLoggedIn: "Try AI Assistant",
     ctaPrimaryGuest: "Sign In to Store",
     ctaSecondaryGuest: "Create Free Account",
+    navRegisterGuest: "Register",
     badges: [
       "Works on Android & PC",
       "Tamil + English Voice AI",
@@ -120,6 +121,7 @@ const COPY = {
     ctaSecondaryLoggedIn: "AI உதவியாளர்",
     ctaPrimaryGuest: "உள்நுழையவும்",
     ctaSecondaryGuest: "புதிய கடை பதிவு",
+    navRegisterGuest: "பதிவு",
     badges: [
       "Android & PC இரண்டிலும் எளிது",
       "தமிழ் + ஆங்கில குரல் AI",
@@ -266,7 +268,8 @@ function Home() {
                   {t.ctaPrimaryGuest}
                 </Link>
                 <Link to="/register" className="home-btn home-btn-primary">
-                  {t.ctaSecondaryGuest}
+                  <span className="home-nav-full">{t.ctaSecondaryGuest}</span>
+                  <span className="home-nav-short">{t.navRegisterGuest}</span>
                 </Link>
               </>
             )}

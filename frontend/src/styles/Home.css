@@ -75,6 +75,12 @@
   letter-spacing: -0.3px;
   line-height: 1.15;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-nav-short {
+  display: none;
 }
 
 .home-brand-sub {
@@ -644,22 +650,36 @@
 /* Android / Mobile <= 640px */
 @media (max-width: 640px) {
   .home-container {
-    padding: 0 14px;
+    padding: 0 12px;
   }
   .home-nav-inner {
-    height: 58px;
+    height: 56px;
+    gap: 8px;
+  }
+  .home-brand-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
   }
   .home-brand-sub {
     display: none;
   }
   .home-brand-name {
-    font-size: 15px;
+    font-size: 14.5px;
   }
-  .home-hide-xs {
+  .home-lang-pill button {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+  .home-hide-xs,
+  .home-nav-full {
     display: none;
   }
+  .home-nav-short {
+    display: inline;
+  }
   .home-btn {
-    padding: 8px 12px;
+    padding: 7px 11px;
     font-size: 12.5px;
   }
   .home-hero {

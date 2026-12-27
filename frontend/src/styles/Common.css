@@ -1202,6 +1202,7 @@
   }
 
   .mobile-header-actions {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1222,6 +1223,77 @@
     border: 1.5px solid rgba(255,255,255,0.22);
     box-shadow: 0 2px 8px rgba(79, 70, 229, 0.35);
     text-decoration: none;
+    cursor: pointer;
+  }
+
+  .mobile-avatar-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 210px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22);
+    padding: 6px;
+    z-index: 1400;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .mobile-avatar-menu-head {
+    padding: 8px 10px 7px;
+    border-bottom: 1px solid #f1f5f9;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .mobile-avatar-menu-head strong {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-avatar-menu-head small {
+    font-size: 11px;
+    color: #64748b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-avatar-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mobile-avatar-menu-item:active {
+    background: #f1f5f9;
+  }
+
+  .mobile-avatar-menu-item.danger {
+    color: #dc2626;
+  }
+
+  .mobile-avatar-menu-item.danger:active {
+    background: #fef2f2;
   }
 
   /* === BOTTOM NAV (5 Clean Android Tabs) ============================ */

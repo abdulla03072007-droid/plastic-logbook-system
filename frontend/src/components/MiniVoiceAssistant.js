@@ -110,6 +110,9 @@ function MiniVoiceAssistant() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        try { await ctx.resume(); } catch {}
+      }
       standbyCtxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -135,7 +138,7 @@ function MiniVoiceAssistant() {
             standbyFramesRef.current += 1;
             if (standbyFramesRef.current >= 3) {
               standbyFramesRef.current = 0;
-              startListenRef.current?.();
+              startListenRef.current?.({ fromAuto: true });
             }
           } else {
             standbyFramesRef.current = 0;
@@ -164,6 +167,14 @@ function MiniVoiceAssistant() {
         })
         .catch(() => {});
     }
+    const wakeStandby = () => {
+      if (!open || !autoListenRef.current || listeningRef.current) return;
+      if (standbyCtxRef.current?.state === "suspended") {
+        standbyCtxRef.current.resume().catch(() => {});
+      }
+    };
+    window.addEventListener("pointerdown", wakeStandby, { passive: true });
+    return () => window.removeEventListener("pointerdown", wakeStandby);
   }, [open, autoListen, armStandby, stopStandby]);
 
   useEffect(() => {
@@ -339,7 +350,7 @@ function MiniVoiceAssistant() {
     } catch {}
   };
 
-  const startListen = () => {
+  const startListen = ({ fromAuto = false } = {}) => {
     stopAudio();
     if (listeningRef.current || loadingRef.current) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -347,12 +358,14 @@ function MiniVoiceAssistant() {
       setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: "Mic speech recognition is not supported in this browser." }]);
       return;
     }
-    if (autoListenRef.current && !standbyCtxRef.current) {
-      armStandby();
-    }
+    // Release standby getUserMedia stream so SpeechRecognition has exclusive mic access
+    const hadStandbyStream = Boolean(standbyStreamRef.current || standbyCtxRef.current);
+    stopStandby();
+
+    const isMobileDevice = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
     const recog = new SpeechRecognition();
     recog.lang = lang;
-    recog.continuous = true;
+    recog.continuous = !isMobileDevice;
     recog.interimResults = true;
     recog.maxAlternatives = 1;
     recogRef.current = recog;
@@ -385,6 +398,13 @@ function MiniVoiceAssistant() {
       if (shouldSend && toSend && !recog._cancelledByUser) {
         sendMessage(toSend);
       }
+      if (autoListenRef.current && !recog._blockedByPermission) {
+        setTimeout(() => {
+          if (autoListenRef.current && !listeningRef.current) {
+            armStandby();
+          }
+        }, 300);
+      }
     };
 
     recog.onresult = (e) => {
@@ -405,14 +425,35 @@ function MiniVoiceAssistant() {
       }
     };
     recog.onerror = (e) => {
-      if (e?.error === "no-speech") return;
+      const errCode = e?.error || "";
+      if (errCode === "no-speech" && !isMobileDevice && !fromAuto) return;
+      if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+        recog._blockedByPermission = true;
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: "Microphone access was blocked. Allow microphone permission in browser site settings." }]);
+      } else if (errCode === "audio-capture") {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: "Microphone is busy or unavailable. Close other mic apps/tabs and try again." }]);
+      } else if (errCode === "network") {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: "Voice recognition hit a network error. Please type below." }]);
+      } else if (errCode === "no-speech" && !fromAuto && !latestText.trim()) {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: "No speech heard — tap the mic and speak clearly." }]);
+      }
       finishListen(Boolean(latestText.trim()));
     };
     recog.onend = () => {
       finishListen(Boolean(latestText.trim()));
     };
-    try { recog.start(); } catch {
-      finishListen(false);
+    const beginRecog = () => {
+      if (settled || recog._cancelledByUser) return;
+      try {
+        recog.start();
+      } catch {
+        finishListen(false);
+      }
+    };
+    if (hadStandbyStream) {
+      setTimeout(beginRecog, 120);
+    } else {
+      beginRecog();
     }
   };
 

@@ -256,6 +256,9 @@ export default function GeminiLivePage() {
           if (livePlayCtxRef.current.state === "suspended") {
             livePlayCtxRef.current.resume().catch(() => {});
           }
+          if (standbyCtxRef.current && standbyCtxRef.current.state === "suspended") {
+            standbyCtxRef.current.resume().catch(() => {});
+          }
         }
         if (window.speechSynthesis) {
           window.speechSynthesis.resume();
@@ -353,6 +356,9 @@ export default function GeminiLivePage() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        try { await ctx.resume(); } catch {}
+      }
       standbyCtxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -383,7 +389,7 @@ export default function GeminiLivePage() {
               standbyFramesRef.current += 1;
               if (standbyFramesRef.current >= 3) {
                 standbyFramesRef.current = 0;
-                startQuickListenRef.current?.();
+                startQuickListenRef.current?.({ fromAuto: true });
               }
             } else {
               standbyFramesRef.current = 0;
@@ -427,6 +433,14 @@ export default function GeminiLivePage() {
         })
         .catch(() => {});
     }
+    const wakeStandby = () => {
+      if (!autoSpeakNowRef.current || loopRef.current || quickListeningRef.current) return;
+      if (standbyCtxRef.current?.state === "suspended") {
+        standbyCtxRef.current.resume().catch(() => {});
+      }
+    };
+    window.addEventListener("pointerdown", wakeStandby, { passive: true });
+    return () => window.removeEventListener("pointerdown", wakeStandby);
   }, [autoSpeakNow, armStandbyMonitor, stopStandbyMonitor]);
 
   useEffect(() => {
@@ -1041,8 +1055,9 @@ export default function GeminiLivePage() {
         return resolve(null);
       }
 
+      const isMobileDevice = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
       const recog = new SpeechRecognition();
-      recog.continuous = true;
+      recog.continuous = !isMobileDevice;
       recog.interimResults = true;
       recog.lang = lang;
       recog.maxAlternatives = 1;
@@ -1396,6 +1411,8 @@ export default function GeminiLivePage() {
     startingRef.current = true;
     setStatus(S.THINKING);
 
+    // Release standby monitor stream so it doesn't lock the mic or conflict with voice mode
+    stopStandbyMonitor();
     // Resume audio & speech synthesis inside click event to satisfy browser audio policy
     unlockAudio();
 
@@ -1428,9 +1445,13 @@ export default function GeminiLivePage() {
     if ((liveStreamMode && isSelectedLiveModel) || !hasSpeechRecognition) {
       startLiveWsVoice(stream, token);
     } else {
+      // Release raw getUserMedia stream so SpeechRecognition gets exclusive mic access
+      try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+      micStreamRef.current = null;
+      stopVolumeMeter();
       runVoiceLoop();
     }
-  }, [lang, navigate, addMsg, runVoiceLoop, startLiveWsVoice, startVolumeMeter, unlockAudio, liveStreamMode, selectedModel, geminiStatus.model]);
+  }, [lang, navigate, addMsg, runVoiceLoop, startLiveWsVoice, startVolumeMeter, stopVolumeMeter, stopStandbyMonitor, unlockAudio, liveStreamMode, selectedModel, geminiStatus.model]);
 
   const handlePause = useCallback(() => {
     if (!loopRef.current || pausedRef.current) return;
@@ -1535,23 +1556,25 @@ export default function GeminiLivePage() {
     }
   }, [unlockAudio, queryAssistant, autoSpeak, addMsg, speakLocal, lang, navigate]);
 
-  const startQuickListen = useCallback(() => {
+  const startQuickListen = useCallback(({ fromAuto = false } = {}) => {
     if (quickListeningRef.current || loopRef.current || statusRef.current === S.THINKING) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       addMsg("system", lang === "ta-IN"
         ? "⚠️ இந்த உலாவியில் மைக் பேச்சு ஆதரவு இல்லை. Chrome அல்லது Edge பயன்படுத்தவும்."
-        : "⚠️ Mic speech recognition is not supported in this browser.");
+        : "⚠️ Mic speech recognition is not supported in this browser. Please use Chrome or Edge.");
       return;
     }
     unlockAudio();
     stopActiveAudio();
-    if (autoSpeakNowRef.current && !standbyCtxRef.current) {
-      armStandbyMonitor();
-    }
+    // Release standby getUserMedia stream BEFORE starting SpeechRecognition so mic isn't locked
+    const hadStandbyStream = Boolean(standbyStreamRef.current || standbyCtxRef.current);
+    stopStandbyMonitor();
+
+    const isMobileDevice = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
     const recog = new SpeechRecognition();
     recog.lang = lang;
-    recog.continuous = true;
+    recog.continuous = !isMobileDevice;
     recog.interimResults = true;
     recog.maxAlternatives = 1;
     quickRecogRef.current = recog;
@@ -1588,6 +1611,13 @@ export default function GeminiLivePage() {
       } else if (statusRef.current === S.LISTENING) {
         setStatus(S.IDLE);
       }
+      if (autoSpeakNowRef.current && !loopRef.current && !recog._blockedByPermission) {
+        setTimeout(() => {
+          if (autoSpeakNowRef.current && !loopRef.current && !quickListeningRef.current) {
+            armStandbyMonitor();
+          }
+        }, 300);
+      }
     };
 
     recog.onresult = (e) => {
@@ -1608,18 +1638,45 @@ export default function GeminiLivePage() {
       }
     };
     recog.onerror = (e) => {
-      if (e?.error === "no-speech") return;
+      const errCode = e?.error || "";
+      if (errCode === "no-speech" && !isMobileDevice && !fromAuto) return;
+      if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+        recog._blockedByPermission = true;
+        addMsg("system", lang === "ta-IN"
+          ? "⚠️ மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்புகளில் Mic அனுமதி வழங்கவும்."
+          : "⚠️ Microphone access was blocked. Allow microphone permission in your browser site settings.");
+      } else if (errCode === "audio-capture") {
+        addMsg("system", lang === "ta-IN"
+          ? "⚠️ மைக்ரோஃபோன் கிடைக்கவில்லை அல்லது வேறு செயலியில் பயன்பாட்டில் உள்ளது."
+          : "⚠️ No microphone audio detected or mic is busy in another app/tab.");
+      } else if (errCode === "network") {
+        addMsg("system", lang === "ta-IN"
+          ? "⚠️ குரல் அடையாளம் இணைய இணைப்பைக் கோருகிறது. கீழே தட்டச்சு செய்யலாம்."
+          : "⚠️ Browser speech recognition failed due to a network error. You can type below.");
+      } else if (errCode === "no-speech" && !fromAuto && !latestText.trim()) {
+        addMsg("system", lang === "ta-IN"
+          ? "குரல் கேட்கவில்லை — மைக் அழுத்தி தெளிவாகப் பேசவும்."
+          : "No speech heard — tap the mic and speak closer to your microphone.");
+      }
       finishQuickVoice(Boolean(latestText.trim()));
     };
     recog.onend = () => {
       finishQuickVoice(Boolean(latestText.trim()));
     };
-    try {
-      recog.start();
-    } catch {
-      finishQuickVoice(false);
+    const beginRecog = () => {
+      if (settled || recog._cancelledByUser) return;
+      try {
+        recog.start();
+      } catch {
+        finishQuickVoice(false);
+      }
+    };
+    if (hadStandbyStream) {
+      setTimeout(beginRecog, 120);
+    } else {
+      beginRecog();
     }
-  }, [unlockAudio, stopActiveAudio, armStandbyMonitor, lang, addMsg, submitQuickTranscript]);
+  }, [unlockAudio, stopActiveAudio, stopStandbyMonitor, armStandbyMonitor, lang, addMsg, submitQuickTranscript]);
 
   useEffect(() => {
     startQuickListenRef.current = startQuickListen;
