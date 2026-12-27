@@ -11,5 +11,6 @@ router.get("/daily-sales", reportController.getDailySalesReport);
 router.get("/monthly-sales", reportController.getMonthlySalesReport);
 router.get("/credit-pending", reportController.getCreditPendingReport);
 router.get("/dashboard-stats", reportController.getDashboardStats);
+router.get("/analytics", reportController.getBusinessAnalytics);
 
 module.exports = router;

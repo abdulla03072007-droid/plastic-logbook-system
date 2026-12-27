@@ -69,6 +69,21 @@ describe('Customers API - Integration Tests', () => {
 
       expect(res.statusCode).toBe(400);
     });
+
+    it('should return 409 when customer name or phone already exists', async () => {
+      await request(app)
+        .post('/api/customers/add')
+        .set('Authorization', `Bearer ${token}`)
+        .send(validCustomer);
+
+      const dupRes = await request(app)
+        .post('/api/customers/add')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...validCustomer, customerName: 'rajan plastics' });
+
+      expect(dupRes.statusCode).toBe(409);
+      expect(dupRes.body.message).toMatch(/already exists/i);
+    });
   });
 
   // ── GET /api/customers/ ───────────────────────────────────────────────────
@@ -94,6 +109,22 @@ describe('Customers API - Integration Tests', () => {
       expect(res.statusCode).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
       expect(res.body).toHaveLength(2);
+    });
+
+    it('supports opt-in ?page=&limit= pagination without breaking array callers', async () => {
+      const res = await request(app)
+        .get('/api/customers/?page=1&limit=1')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.customers).toHaveLength(1);
+      expect(res.body.pagination).toEqual({
+        page: 1,
+        limit: 1,
+        total: 2,
+        totalPages: 2,
+      });
     });
 
     it('should enforce multi-tenancy — admin2 sees 0 customers', async () => {

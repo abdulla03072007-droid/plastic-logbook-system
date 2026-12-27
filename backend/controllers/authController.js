@@ -1,5 +1,7 @@
 const Admin = require("../models/Admin");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const { validateEmail, validateMeaningfulText, validateMobileNumber, validateUpiId } = require("../utils/validation");
 
 // Generate JWT Token
 const generateToken = (adminId) => {
@@ -52,7 +54,12 @@ exports.login = async (req, res) => {
         id: admin._id,
         username: admin.username,
         email: admin.email,
-        isSuperAdmin: admin.isSuperAdmin
+        isSuperAdmin: admin.isSuperAdmin,
+        shopName: admin.shopName || "",
+        phoneNumber: admin.phoneNumber || "",
+        shopAddress: admin.shopAddress || "",
+        gstin: admin.gstin || "",
+        upiId: admin.upiId || "",
       }
     });
   } catch (error) {
@@ -77,8 +84,17 @@ exports.register = async (req, res) => {
       });
     }
 
+    const userCheck = validateMeaningfulText(username, "Username", { minLen: 3, minLetters: 2 });
+    if (!userCheck.valid) {
+      return res.status(400).json({ success: false, message: userCheck.message });
+    }
+    const emailCheck = validateEmail(email, { required: false });
+    if (!emailCheck.valid) {
+      return res.status(400).json({ success: false, message: emailCheck.message });
+    }
+
     // Check if admin exists
-    const existingAdmin = await Admin.findOne({ username });
+    const existingAdmin = await Admin.findOne({ username: userCheck.value });
 
     if (existingAdmin) {
       return res.status(400).json({
@@ -89,9 +105,9 @@ exports.register = async (req, res) => {
 
     // Create new admin
     const newAdmin = new Admin({
-      username,
+      username: userCheck.value,
       password,
-      email
+      ...(emailCheck.value ? { email: emailCheck.value } : {})
     });
 
     await newAdmin.save();
@@ -140,18 +156,60 @@ exports.getCurrentAdmin = async (req, res) => {
 // UPDATE PROFILE
 exports.updateProfile = async (req, res) => {
   try {
-    const { username, email, password } = req.body;
+    const { username, email, password, shopName, phoneNumber, shopAddress, gstin, upiId } = req.body;
     const adminId = req.admin.id;
 
     let updateData = {};
-    if (username) updateData.username = username;
+    if (username) {
+      const userCheck = validateMeaningfulText(username, "Username", { minLen: 3, minLetters: 2 });
+      if (!userCheck.valid) {
+        return res.status(400).json({ success: false, message: userCheck.message });
+      }
+      updateData.username = userCheck.value;
+    }
     if (email) {
-      updateData.email = email;
+      const emailCheck = validateEmail(email, { required: true });
+      if (!emailCheck.valid) {
+        return res.status(400).json({ success: false, message: emailCheck.message });
+      }
+      updateData.email = emailCheck.value;
     } else if (email === "") {
       // If email is empty string, set to undefined so sparse index works
       updateData.email = null;
     }
-    
+
+    if (shopName !== undefined) {
+      const shopCheck = validateMeaningfulText(shopName, "Shop name", { minLen: 2, minLetters: 2, allowEmpty: true });
+      if (!shopCheck.valid) return res.status(400).json({ success: false, message: shopCheck.message });
+      updateData.shopName = shopCheck.value;
+    }
+    if (phoneNumber !== undefined) {
+      if (String(phoneNumber).trim() === "") {
+        updateData.phoneNumber = "";
+      } else {
+        const phoneCheck = validateMobileNumber(phoneNumber);
+        if (!phoneCheck.valid) return res.status(400).json({ success: false, message: phoneCheck.message });
+        updateData.phoneNumber = phoneCheck.value;
+      }
+    }
+    if (shopAddress !== undefined) {
+      const addrCheck = validateMeaningfulText(shopAddress, "Shop address", { minLen: 3, minLetters: 2, allowEmpty: true });
+      if (!addrCheck.valid) return res.status(400).json({ success: false, message: addrCheck.message });
+      updateData.shopAddress = addrCheck.value;
+    }
+    if (gstin !== undefined) {
+      const cleanGstin = String(gstin || "").trim().toUpperCase();
+      if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
+        return res.status(400).json({ success: false, message: "Enter a valid 15-character GSTIN or leave it blank." });
+      }
+      updateData.gstin = cleanGstin;
+    }
+    if (upiId !== undefined) {
+      const upiCheck = validateUpiId(upiId, { required: false });
+      if (!upiCheck.valid) return res.status(400).json({ success: false, message: upiCheck.message });
+      updateData.upiId = upiCheck.value;
+    }
+
     if (password) {
       const bcrypt = require("bcryptjs");
       const salt = await bcrypt.genSalt(10);
@@ -187,6 +245,95 @@ exports.updateProfile = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error"
+    });
+  }
+};
+
+// FORGOT PASSWORD (issues short-lived hashed reset token when username & registered email match)
+exports.forgotPassword = async (req, res) => {
+  try {
+    const username = String(req.body?.username || "").trim();
+    const email = String(req.body?.email || "").trim().toLowerCase();
+
+    if (!username || !email) {
+      return res.status(400).json({
+        success: false,
+        message: "Username and registered email are required.",
+      });
+    }
+
+    const admin = await Admin.findOne({ username });
+    if (!admin || !admin.email || String(admin.email).trim().toLowerCase() !== email) {
+      return res.status(400).json({
+        success: false,
+        message: "Username and registered email did not match any account.",
+      });
+    }
+
+    const rawToken = crypto.randomBytes(12).toString("hex");
+    admin.resetPasswordTokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    admin.resetPasswordExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await admin.save();
+
+    const response = {
+      success: true,
+      message: "Password reset code generated (valid for 15 minutes).",
+    };
+
+    if (process.env.NODE_ENV !== "production") {
+      response.resetToken = rawToken;
+    }
+
+    return res.status(200).json(response);
+  } catch (error) {
+    console.log("Forgot password error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
+  }
+};
+
+// RESET PASSWORD
+exports.resetPassword = async (req, res) => {
+  try {
+    const token = String(req.body?.token || "").trim();
+    const newPassword = String(req.body?.newPassword || "");
+
+    if (!token || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid reset token and a new password (at least 6 characters) are required.",
+      });
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const admin = await Admin.findOne({
+      resetPasswordTokenHash: tokenHash,
+      resetPasswordExpiresAt: { $gt: new Date() },
+    });
+
+    if (!admin) {
+      return res.status(400).json({
+        success: false,
+        message: "Reset token is invalid or has expired.",
+      });
+    }
+
+    admin.password = newPassword;
+    admin.resetPasswordTokenHash = null;
+    admin.resetPasswordExpiresAt = null;
+    await admin.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successful. You can now sign in.",
+    });
+  } catch (error) {
+    console.log("Reset password error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
     });
   }
 };

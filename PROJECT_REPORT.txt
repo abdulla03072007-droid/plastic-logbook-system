@@ -1,0 +1,362 @@
+================================================================================
+                  PLASTIC LOGBOOK SYSTEM - CURRENT PROJECT REPORT
+================================================================================
+Report Date:       December 4, 2026
+Project Name:      Plastic Logbook System (Smart Logbook)
+Version:           1.0.0
+Repository Root:   d:\plastic-logbook-system
+Architecture:      Full-Stack MERN (MongoDB, Express.js 5, React 19, Node.js)
+AI Inference:      Gemini API via the authenticated backend (gemini-3.5-flash-lite)
+Platforms:         Web (Browser), Desktop (Electron 29), Mobile (Capacitor 5)
+================================================================================
+
+
+1. EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+The Plastic Logbook System is a multi-tenant digital business management and
+logbook application built for plastic wholesale/retail dealers, distributors,
+and trading/manufacturing units.
+
+It replaces manual paper ledgers with an authenticated web/desktop/mobile
+platform covering inventory and stock tracking, customer directories and due
+balances, payment ledgers with PDF receipt generation, supplier purchases,
+daily/monthly financial reports, and a bilingual (Tamil & English/Tanglish)
+conversational AI + voice business assistant powered by Gemini through the backend.
+
+Key Architectural Highlights in Current Codebase:
+- Multi-tenant data isolation enforced via JWT authentication (adminId scoping).
+- Gemini is the active inference provider; the API key remains on the backend
+  and chat requests use the Gemini generateContent API.
+- Secure 21-tool backend AI execution layer (backend/services/aiTools.js)
+  with strict adminId filtering and two-phase human confirmation previews
+  before database writes.
+- Continuous Web Speech API voice loop (speech-to-text + speech synthesis)
+  with replay controls, language switching (ta-IN / en-IN), and manual text
+  chat fallback.
+
+
+2. SYSTEM ARCHITECTURE & TECH STACK
+--------------------------------------------------------------------------------
+[ Frontend Layer - frontend/ ]
+  - Framework:      React 19.2.5, React Router DOM 7.14.2 (react-scripts 5.0.1)
+  - HTTP Client:    Axios 1.15.2 with Bearer JWT interceptor & 401 auto-logout
+                    (frontend/src/services/api.js)
+  - PDF Receipts:   jsPDF 2.5.1 & jspdf-autotable 3.8.2
+  - Voice / TTS:    Browser Web Speech API (SpeechRecognition /
+                    webkitSpeechRecognition) and window.speechSynthesis
+  - Audio Worklet:  frontend/public/audio-processor.js (local microphone meter)
+  - Mobile Bridge:  Capacitor 5.7.3 (Core, CLI, Android, iOS)
+
+[ Backend Layer - backend/ ]
+  - Runtime:        Node.js + Express 5.1.0 (backend/app.js, backend/server.js)
+  - Security:       jsonwebtoken 9.0.2, bcryptjs 3.0.2, cors 2.8.5
+  - ODM:            Mongoose 8.14.1 with IPv4-first Google DNS configuration
+                    in backend/server.js for MongoDB Atlas SRV resolution
+  - AI Engine:      Gemini REST integration via Fetch API
+                    (backend/services/geminiService.js, aiProvider.js)
+  - Static Serving: Express serves compiled frontend/build in production and
+                    handles /api/* 404 JSON responses separately
+
+[ Database Layer ]
+  - Primary DB:     MongoDB (MongoDB Atlas URI or Docker MongoDB 7.0)
+  - Test DB:        mongodb-memory-server 10.4.3 (used by backend/tests/setup.js)
+
+[ Desktop, Container & Deployment Configurations ]
+  - Desktop:        Electron 29.1.0 + electron-builder 24.13.3 (electron/main.js)
+                    configured for Windows (NSIS) and macOS (DMG)
+  - Containers:     docker-compose.yml defining mongo, backend, and frontend
+                    services; Gemini is called through its hosted API
+  - Cloud Config:   render.yaml present for Node web service build/start
+
+
+3. PROJECT DIRECTORY STRUCTURE (KEY FILES)
+--------------------------------------------------------------------------------
+d:\plastic-logbook-system\
+  package.json                          Root scripts (start, build, electron:*)
+  .env.example                          Environment template (MONGO_URI, JWT, AI)
+  docker-compose.yml                    Multi-container setup (mongo/api/frontend)
+  render.yaml                           Render service configuration
+  electron\main.js                      Electron wrapper launching backend server
+
+  backend\
+    app.js                              Express app setup, CORS, routes, SPA fallback
+    server.js                           DNS setup, HTTP listener (PORT 5000), Mongo
+    package.json                        Backend dependencies & Jest scripts
+    middleware\
+      authMiddleware.js                 JWT Bearer token verification (req.admin)
+      superAdminMiddleware.js           Checks Admin.isSuperAdmin flag
+    models\
+      Admin.js                          Admin/tenant credentials & bcrypt pre-save
+      Customer.js                       Customer info & totalDue per adminId
+      Product.js                        Inventory item catalog & stockAvailable
+      Payment.js                        Ledger bills, paidAmount, dueAmount, status
+      Purchase.js                       Supplier bills, line items, paid/due totals
+      AIChatHistory.js                  Session-based chat logs & pendingConfirmation
+      AiConversation.js                 Conversation history schema (aiController)
+      AiMemory.js                       Persistent AI rules/preferences + secret guard
+    controllers\
+      authController.js                 Register, login, getMe, profile updates
+      customerController.js             Customer controller logic
+      paymentController.js              Payment controller logic
+      productController.js              Product controller logic
+      purchaseController.js             Add, get, update, delete supplier purchases
+      reportController.js               Daily, monthly, credit-pending & dashboard
+      superAdminController.js           SuperAdmin setup and tenant management
+      aiController.js                   Rate-limited chat, memories, executeAction
+    routes\
+      authRoutes.js                     /api/auth/*
+      productRoutes.js                  /api/products/*
+      customerRoutes.js                 /api/customers/*
+      paymentRoutes.js                  /api/payments/*
+      purchaseRoutes.js                 /api/purchases/*
+      reportRoutes.js                   /api/reports/*
+      superAdminRoutes.js               /api/superadmin/*
+      aiRoutes.js                       /api/ai/* (currently mounted in app.js)
+    services\
+      geminiService.js                  Gemini client, health check, intent
+                                        routing, grounded response synthesis
+      aiTools.js                        21 tool definitions + tenant-safe executeTool
+      aiProvider.js                     Provider wrapper routing to Gemini
+    tests\
+      setup.js                          In-memory MongoDB Jest lifecycle hooks
+      test_natural_flow.js              Local natural-flow verification script
+      unit\                             authController, authMiddleware, productCtrl
+      integration\                      ai, aiSales, auth, customers, general, products
+
+  frontend\
+    package.json                        React 19 dependencies & Capacitor scripts
+    public\audio-processor.js           Audio processing script
+    src\
+      App.js                            Router setup & ProtectedRoute guards
+      index.js                          React entry + old serviceWorker cleanup
+      components\
+        Sidebar.js                      Navigation drawer + mobile header/logout
+        ProtectedRoute.js               Auth guard
+        AiChat.js / AiChat.css          Embedded conversational AI chat widget
+        VoiceAssistant.js / .css        Floating voice assistant component
+        Toast.js, useToast.js, Navbar.js, PageHeader.js
+      pages\
+        Login.js, Register.js           Authentication views
+        Dashboard.js                    Business overview dashboard
+        Products.js                     Inventory CRUD + __voice* window hooks
+        Customers.js                    Customer directory + __voice* window hooks
+        Payments.js                     Ledger quick entry, PDF receipts + __voice*
+        Purchases.js                    Supplier purchase bills management
+        Reports.js                      Daily/monthly/credit pending reports
+        SuperAdminDashboard.js          Multi-tenant admin management
+        Profile.js, Account.js, Home.js, Admin.js
+        GeminiLivePage.js / .css        Main AI Business Assistant page
+                                        (/ai-assistant & /gemini-live routes)
+      services\
+        api.js                          Axios API modules (auth, product, customer,
+                                        payment, purchase, report, superAdmin, ai)
+        nlpService.js                   Local small-talk & regex logbook NLP parser
+        commandService.js               Maps NLP intents to UI/navigation actions
+
+
+4. DATABASE MODELS (MONGOOSE SCHEMAS)
+--------------------------------------------------------------------------------
+1. Admin (backend/models/Admin.js)
+   - Fields: username (unique), email (sparse unique), password (bcryptjs hash),
+     isSuperAdmin (boolean, default false), timestamps.
+
+2. Customer (backend/models/Customer.js)
+   - Fields: adminId (ObjectId ref Admin), customerName, shopName, phoneNumber,
+     address, profileImage, totalDue (default 0), timestamps.
+
+3. Product (backend/models/Product.js)
+   - Fields: adminId (ObjectId ref Admin), productName, productType, size,
+     quantity, price, stockAvailable, timestamps.
+
+4. Payment (backend/models/Payment.js)
+   - Fields: adminId (ObjectId ref Admin), customerId (ObjectId ref Customer),
+     customerName, shopName, totalBill, paidAmount, dueAmount, paymentDate,
+     paymentStatus, timestamps.
+
+5. Purchase (backend/models/Purchase.js)
+   - Fields: adminId (ObjectId ref Admin), companyName, purchaseDate,
+     items [{ productName, quantity, price, itemTotal }], grandTotal,
+     paidAmount, dueAmount, timestamps.
+
+6. AIChatHistory (backend/models/AIChatHistory.js)
+   - Fields: adminId (ObjectId ref Admin), sessionId, messages [{ role, content,
+     timestamp }], pendingConfirmation (5-min expiry staged action), isActive,
+     timestamps. Indexed on { adminId: 1, sessionId: 1 }.
+
+7. AiConversation (backend/models/AiConversation.js)
+   - Fields: adminId (ObjectId ref Admin), title, messages [{ role, content,
+     language, toolCalls, proposedAction, timestamp }], isActive, timestamps.
+
+8. AIMemory / AiMemory (backend/models/AiMemory.js)
+   - Fields: adminId (ObjectId ref Admin), key, value, category
+     ("preference" | "business_rule" | "context"), isEnabled, timestamps.
+   - Security static helper: isForbidden() / isSensitive() blocks storing keys
+     or values matching password, pin, secret, token, bearer, cvv, private_key.
+
+
+5. REST API ENDPOINTS (backend/app.js)
+--------------------------------------------------------------------------------
+System Health:
+  GET    /api/health                    Returns { status: 'ok', timestamp }
+
+Authentication (/api/auth):
+  POST   /api/auth/register             Create admin account
+  POST   /api/auth/login                Authenticate and issue JWT
+  GET    /api/auth/me                   Get current admin profile (JWT required)
+  PUT    /api/auth/profile              Update profile/password (JWT required)
+
+Products (/api/products - JWT required):
+  POST   /api/products/add              Add single product or array (bulk insert)
+  GET    /api/products                  List products for tenant (newest first)
+  PUT    /api/products/update/:id       Update product by ID (scoped to adminId)
+  DELETE /api/products/delete/:id       Delete product by ID (scoped to adminId)
+
+Customers (/api/customers - JWT required):
+  POST   /api/customers/add             Create customer record
+  GET    /api/customers                 List customers for tenant
+  PUT    /api/customers/update/:id      Update customer details
+  DELETE /api/customers/delete/:id      Delete customer record
+
+Payments (/api/payments - JWT required):
+  POST   /api/payments/add              Create payment/bill entry & status
+  GET    /api/payments                  List payment ledger entries
+  PUT    /api/payments/update/:id       Update payment entry & recalculate due
+  DELETE /api/payments/delete/:id       Delete payment entry
+
+Purchases (/api/purchases - JWT required):
+  POST   /api/purchases/add             Record supplier purchase bill
+  GET    /api/purchases                 List supplier purchases
+  PUT    /api/purchases/update/:id      Update purchase bill
+  DELETE /api/purchases/delete/:id      Delete purchase bill
+
+Reports (/api/reports - JWT required):
+  GET    /api/reports/daily-sales       Daily totals & payment list
+  GET    /api/reports/monthly-sales     Current month totals & payment list
+  GET    /api/reports/credit-pending    Pending credit report
+  GET    /api/reports/dashboard-stats   Aggregated dashboard metrics
+
+Super Admin (/api/superadmin):
+  PUT    /api/superadmin/setup          Initial super admin setup (JWT required)
+  GET    /api/superadmin/tenants        List tenants (JWT + superAdminMiddleware)
+  DELETE /api/superadmin/tenants/:id    Delete tenant (JWT + superAdminMiddleware)
+
+Local AI Business Assistant (/api/ai):
+  GET    /api/ai/health                 Check Gemini API key and model availability
+  POST   /api/ai/chat                   Natural language chat + DB tool routing
+                                        (JWT required; stores in AIChatHistory)
+  GET    /api/ai/conversation           Get latest active session history (JWT)
+  DELETE /api/ai/conversation           Deactivate/clear user sessions (JWT)
+  GET    /api/ai/session/:sessionId     Fetch specific session history (JWT)
+  DELETE /api/ai/session/:sessionId     Reset specific session (JWT)
+  GET    /api/ai/memories               List tenant AI memories (JWT)
+  POST   /api/ai/memories               Save AI rule/preference with secret block
+  DELETE /api/ai/memories/:id           Remove AI memory (JWT)
+  POST   /api/ai/execute-action         Commit user-confirmed write action (JWT)
+
+
+6. AI ASSISTANT, TOOLS & VOICE IMPLEMENTATION DETAILS
+--------------------------------------------------------------------------------
+A. Gemini API Integration (backend/services/geminiService.js)
+   - Configured via backend-only GEMINI_API_KEY and GEMINI_MODEL
+     (default gemini-3.5-flash-lite); the key is not sent to the frontend.
+   - Calls the Gemini generateContent REST API with bounded output tokens and
+     request timeouts. Database tools continue to retrieve authorized MongoDB
+     records before the model writes a conversational response.
+   - Fast-path greeting/mic-check detection in English and Tamil.
+   - Regex-based intent routing (TOOL_ROUTES) with follow-up pronoun extraction
+     (e.g., his/her/he/she) maps user utterances to authorized tools, executes
+     queries via aiTools.js, and passes real MongoDB results to Gemini to
+     synthesize a natural Tamil or English/Tanglish response.
+
+B. Backend AI Tools (backend/services/aiTools.js - 21 tools)
+   Read & Analytics Tools (16 tools, all scoped by adminId):
+     1. list_all_products              9. search_customers
+     2. check_product_stock           10. get_customer_history
+     3. search_products               11. list_recent_payments
+     4. list_low_stock_products       12. list_pending_payments
+     5. list_highest_stock_products   13. get_daily_summary
+     6. list_all_customers            14. get_monthly_summary
+     7. get_customer_balance          15. list_recent_purchases
+     8. list_top_debtors              16. get_business_overview
+
+   Two-Phase Write Proposal Tools (5 tools, never mutate DB directly):
+    17. propose_payment               -> prepares ADD_PAYMENT preview
+    18. propose_add_customer          -> prepares ADD_CUSTOMER preview
+    19. propose_add_product           -> prepares ADD_PRODUCT preview
+    20. propose_update_stock          -> prepares UPDATE_PRODUCT_STOCK preview
+    21. propose_add_purchase          -> prepares ADD_PURCHASE preview
+
+C. Confirmed Action Execution (backend/controllers/aiController.js -> executeAction)
+   - Supports: ADD_PAYMENT, ADD_CUSTOMER, ADD_PRODUCT, UPDATE_PRODUCT_STOCK,
+     ADD_PURCHASE / CREATE_PURCHASE.
+   - Duplicate prevention: blocks identical ADD_PAYMENT or ADD_PURCHASE/
+     CREATE_PURCHASE submissions within 30 seconds (HTTP 409).
+   - Validation: rejects negative stock updates (HTTP 400); recalculates
+     Customer.totalDue from Payment ledger history on payment execution;
+     increments matching Product.stockAvailable on purchase execution.
+
+D. Frontend AI & Voice Experience (frontend/src/pages/GeminiLivePage.js)
+   - Accessible at /ai-assistant (Sidebar: "AI Business Assistant") and
+     /gemini-live.
+  - Displays Gemini API health, Tamil/English TTS availability
+     pill, live mic volume meter, and state banner (IDLE, LISTENING, THINKING,
+     SPEAKING, STOPPED).
+   - Continuous voice loop using browser SpeechRecognition (650ms silence VAD)
+     and window.speechSynthesis with Chrome resume keep-alive, 60ms cancel
+     settle delay, safety timer, fallback audible cue when Tamil TTS voice is
+     missing on the device, and per-message "Replay Voice" button.
+   - Voice stop phrases supported: "stop", "pause", "நிறுத்து", "cancel",
+     "quiet", "halt".
+   - Interactive Action Proposal Cards with Confirm & Execute / Cancel buttons.
+   - Note on Speech APIs: Voice recognition and speech synthesis rely on browser
+     Web Speech APIs (device/browser dependent), while LLM inference runs
+     through Gemini via the backend.
+
+
+7. SECURITY & TENANT ISOLATION SUMMARY
+--------------------------------------------------------------------------------
+- Passwords hashed via bcryptjs (10 salt rounds) before saving in Admin model.
+- Protected endpoints require valid JWT Bearer token verified by authMiddleware.
+- Business queries and AI tools enforce adminId scoping on all collections.
+- AI model cannot run arbitrary database queries or code; it invokes only
+  predefined parameter-checked functions in aiTools.js.
+- Sensitive credentials (password, pin, secret, token, bearer, cvv,
+  private_key) are blocked from being saved in AIMemory.
+- Request body size capped at 10mb in backend/app.js.
+
+
+8. OBSERVED WORKING TREE & VERIFICATION NOTES (AS OF DECEMBER 4, 2026)
+--------------------------------------------------------------------------------
+- Git working tree contains the Gemini AI assistant, voice UI hooks across
+  Products/Customers/Payments, and integration/unit tests for sales and chat.
+- Legacy file naming note: GeminiLivePage.js/.css and route /gemini-live
+  retain their legacy component/route filenames while the implementation inside
+  is powered by Gemini (also mapped to /ai-assistant).
+- Environment note: configure GEMINI_API_KEY on the backend and optionally set
+  GEMINI_MODEL; no AI secret is required in frontend configuration.
+- Dual conversation model note: Both AIChatHistory (used by aiRoutes.js) and
+  AiConversation (referenced by aiController.js) exist in backend/models/.
+- Testing note: Unit tests (backend/tests/unit/) and integration tests
+  (backend/tests/integration/) are present in the repository; Jest execution in
+  the current sandbox environment did not complete during this inspection, so
+  live runtime/test execution should be verified locally outside the sandbox.
+
+
+9. LOCAL RUN COMMANDS (WINDOWS POWERSHELL)
+--------------------------------------------------------------------------------
+1. Set GEMINI_API_KEY in backend/.env using a valid Google AI Studio key.
+
+2. Start Backend Server (Port 5000):
+   cd d:\plastic-logbook-system\backend
+   node server.js
+
+3. Start Frontend Development Server (Port 3000):
+   cd d:\plastic-logbook-system\frontend
+   npm start
+
+4. Run Backend Tests Locally:
+   cd d:\plastic-logbook-system\backend
+   npm test
+================================================================================
+                              END OF REPORT
+================================================================================

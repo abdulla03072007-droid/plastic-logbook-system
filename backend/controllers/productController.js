@@ -1,4 +1,5 @@
 const Product = require("../models/Product");
+const { escapeRegex } = require("../services/voiceCommandParser");
 
 // CREATE PRODUCT
 exports.createProduct = async (req, res) => {
@@ -6,21 +7,49 @@ exports.createProduct = async (req, res) => {
     const { productName, productType, size, quantity, price, stockAvailable } = req.body;
 
     // Validate input
-    if (!productName || !productType || !size || !price) {
+    if (!productName || !productType || !size || price === undefined || price === null || price === "") {
       return res.status(400).json({
         success: false,
         message: "All required fields must be provided"
       });
     }
 
+    const numericPrice = Number(price);
+    const numericQuantity = Number(quantity ?? 0);
+    const numericStock = Number(stockAvailable ?? 0);
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Product price must be greater than 0"
+      });
+    }
+    if (!Number.isFinite(numericQuantity) || numericQuantity < 0 || !Number.isFinite(numericStock) || numericStock < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Product quantity and stock cannot be negative"
+      });
+    }
+
+    const cleanName = String(productName).trim();
+    const existing = await Product.findOne({
+      adminId: req.admin.id,
+      productName: { $regex: new RegExp(`^${escapeRegex(cleanName)}$`, "i") }
+    }).lean();
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        message: `Product "${existing.productName}" already exists`
+      });
+    }
+
     const newProduct = new Product({
       adminId: req.admin.id,
-      productName,
-      productType,
-      size,
-      quantity: quantity || 0,
-      price,
-      stockAvailable: stockAvailable || 0
+      productName: cleanName,
+      productType: String(productType).trim(),
+      size: String(size).trim(),
+      quantity: numericQuantity,
+      price: numericPrice,
+      stockAvailable: numericStock
     });
 
     await newProduct.save();
@@ -115,13 +144,42 @@ exports.updateProduct = async (req, res) => {
       });
     }
 
-    // Update fields
-    if (productName) product.productName = productName;
+    if (price !== undefined) {
+      const numericPrice = Number(price);
+      if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+        return res.status(400).json({ success: false, message: "Product price must be greater than 0" });
+      }
+      product.price = numericPrice;
+    }
+    if (quantity !== undefined) {
+      const numericQuantity = Number(quantity);
+      if (!Number.isFinite(numericQuantity) || numericQuantity < 0) {
+        return res.status(400).json({ success: false, message: "Product quantity cannot be negative" });
+      }
+      product.quantity = numericQuantity;
+    }
+    if (stockAvailable !== undefined) {
+      const numericStock = Number(stockAvailable);
+      if (!Number.isFinite(numericStock) || numericStock < 0) {
+        return res.status(400).json({ success: false, message: "Product stock cannot be negative" });
+      }
+      product.stockAvailable = numericStock;
+    }
+
+    if (productName) {
+      const cleanName = String(productName).trim();
+      const duplicate = await Product.findOne({
+        _id: { $ne: product._id },
+        adminId: req.admin.id,
+        productName: { $regex: new RegExp(`^${escapeRegex(cleanName)}$`, "i") }
+      }).lean();
+      if (duplicate) {
+        return res.status(409).json({ success: false, message: `Product "${duplicate.productName}" already exists` });
+      }
+      product.productName = cleanName;
+    }
     if (productType) product.productType = productType;
     if (size) product.size = size;
-    if (quantity !== undefined) product.quantity = quantity;
-    if (price) product.price = price;
-    if (stockAvailable !== undefined) product.stockAvailable = stockAvailable;
 
     await product.save();
 

@@ -36,6 +36,13 @@ RUN npm test --if-present
 FROM base AS production
 WORKDIR /app
 
+# Install gTTS in an isolated Python venv for single-voice Tamil/English audio
+RUN apk add --no-cache py3-pip && \
+    python3 -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir gtts
+
+ENV PYTHON_PATH=/opt/venv/bin/python
+
 # Copy production dependencies
 COPY --from=deps /app/node_modules ./node_modules
 

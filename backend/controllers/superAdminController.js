@@ -2,6 +2,9 @@ const Admin = require("../models/Admin");
 const Customer = require("../models/Customer");
 const Product = require("../models/Product");
 const Purchase = require("../models/Purchase");
+const Payment = require("../models/Payment");
+const AiMemory = require("../models/AiMemory");
+const AIChatHistory = require("../models/AIChatHistory");
 
 // GET ALL TENANTS (Admins)
 exports.getTenants = async (req, res) => {
@@ -14,13 +17,15 @@ exports.getTenants = async (req, res) => {
         const customerCount = await Customer.countDocuments({ adminId: tenant._id });
         const productCount = await Product.countDocuments({ adminId: tenant._id });
         const purchaseCount = await Purchase.countDocuments({ adminId: tenant._id });
+        const paymentCount = await Payment.countDocuments({ adminId: tenant._id });
 
         return {
           ...tenant.toObject(),
           stats: {
             customers: customerCount,
             products: productCount,
-            purchases: purchaseCount
+            purchases: purchaseCount,
+            payments: paymentCount,
           }
         };
       })
@@ -92,10 +97,15 @@ exports.deleteTenant = async (req, res) => {
       });
     }
 
-    // Delete associated data
-    await Customer.deleteMany({ adminId: id });
-    await Product.deleteMany({ adminId: id });
-    await Purchase.deleteMany({ adminId: id });
+    // Delete associated data across all tenant collections
+    await Promise.all([
+      Customer.deleteMany({ adminId: id }),
+      Product.deleteMany({ adminId: id }),
+      Purchase.deleteMany({ adminId: id }),
+      Payment.deleteMany({ adminId: id }),
+      AiMemory.deleteMany({ adminId: id }),
+      AIChatHistory.deleteMany({ adminId: id }),
+    ]);
 
     await Admin.findByIdAndDelete(id);
 
@@ -108,6 +118,88 @@ exports.deleteTenant = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Server error"
+    });
+  }
+};
+
+// RESET TENANT PASSWORD
+exports.resetTenantPassword = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { newPassword } = req.body || {};
+
+    if (!newPassword || typeof newPassword !== "string" || newPassword.trim().length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "New password must be at least 6 characters.",
+      });
+    }
+
+    const tenant = await Admin.findById(id);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        message: "Tenant not found.",
+      });
+    }
+
+    tenant.password = newPassword.trim();
+    await tenant.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Password reset for "${tenant.username}".`,
+    });
+  } catch (error) {
+    console.error("Error resetting tenant password:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+    });
+  }
+};
+
+// GET READ-ONLY TENANT STORE OVERVIEW
+exports.getTenantOverview = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const tenant = await Admin.findById(id).select("-password").lean();
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        message: "Tenant not found.",
+      });
+    }
+
+    const [products, customers, recentPayments, recentPurchases] = await Promise.all([
+      Product.find({ adminId: id }).sort({ createdAt: -1 }).limit(50).lean(),
+      Customer.find({ adminId: id }).sort({ totalDue: -1, createdAt: -1 }).limit(50).lean(),
+      Payment.find({ adminId: id }).sort({ createdAt: -1 }).limit(20).lean(),
+      Purchase.find({ adminId: id }).sort({ createdAt: -1 }).limit(20).lean(),
+    ]);
+
+    const totalPendingDue = customers.reduce((sum, c) => sum + Math.max(0, Number(c.totalDue || 0)), 0);
+
+    return res.status(200).json({
+      success: true,
+      tenant,
+      summary: {
+        productCount: products.length,
+        customerCount: customers.length,
+        paymentCount: recentPayments.length,
+        purchaseCount: recentPurchases.length,
+        totalPendingDue,
+      },
+      products,
+      customers,
+      recentPayments,
+      recentPurchases,
+    });
+  } catch (error) {
+    console.error("Error fetching tenant overview:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
     });
   }
 };

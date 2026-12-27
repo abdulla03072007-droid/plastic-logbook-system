@@ -7,12 +7,12 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 
 let mongoServer;
 
-// Connect to in-memory MongoDB before all tests
+// Connect to in-memory MongoDB before all tests (allow time for cold binary download)
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   const uri = mongoServer.getUri();
   await mongoose.connect(uri);
-});
+}, 120000);
 
 // Clean all collections between tests
 afterEach(async () => {
@@ -25,5 +25,7 @@ afterEach(async () => {
 // Disconnect and stop the in-memory server after all tests
 afterAll(async () => {
   await mongoose.disconnect();
-  await mongoServer.stop();
+  if (mongoServer) {
+    await mongoServer.stop();
+  }
 });

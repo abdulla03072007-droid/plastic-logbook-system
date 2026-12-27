@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import PageHeader from "../components/PageHeader";
+import {
+  DashboardIcon,
+  PackageIcon,
+  UsersIcon,
+  WalletIcon,
+  AlertTriangleIcon,
+  ShoppingBagIcon,
+  CreditCardIcon,
+  SparklesIcon,
+  TrendingUpIcon,
+  CalendarIcon,
+} from "../components/Icons";
 import { reportAPI } from "../services/api";
 import "../styles/Common.css";
 
@@ -9,15 +22,17 @@ const safeParseAdmin = () => {
     const raw = localStorage.getItem("admin");
     if (!raw || raw === "undefined" || raw === "null") return {};
     return JSON.parse(raw);
-  } catch { return {}; }
+  } catch {
+    return {};
+  }
 };
 
 const STAT_CARDS = [
-  { key: "totalProducts", label: "Total Products", icon: "📦", color: "indigo" },
-  { key: "totalCustomers", label: "Total Customers", icon: "👥", color: "emerald" },
-  { key: "todaysSales", label: "Today's Sales", icon: "💰", color: "violet" },
-  { key: "creditPending", label: "Pending Dues", icon: "⏳", color: "amber" },
-  { key: "totalPurchaseSpent", label: "Purchase Expense", icon: "🛒", color: "rose" },
+  { key: "totalProducts", label: "Total Products", Icon: PackageIcon, color: "indigo" },
+  { key: "totalCustomers", label: "Total Customers", Icon: UsersIcon, color: "emerald" },
+  { key: "todaysSales", label: "Today's Sales", Icon: TrendingUpIcon, color: "violet" },
+  { key: "creditPending", label: "Pending Dues", Icon: WalletIcon, color: "amber" },
+  { key: "totalPurchaseSpent", label: "Purchase Expense", Icon: ShoppingBagIcon, color: "rose" },
 ];
 
 function Dashboard() {
@@ -30,9 +45,10 @@ function Dashboard() {
     totalPurchaseSpent: 0,
     recentPayments: [],
     recentPurchases: [],
-    lowStockProducts: []
+    lowStockProducts: [],
   });
   const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
   const admin = safeParseAdmin();
 
   useEffect(() => {
@@ -42,80 +58,180 @@ function Dashboard() {
         if (res.data.success) setStats(res.data.stats);
       } catch (err) {
         console.error("Error fetching stats:", err);
-      } finally { setLoading(false); }
+      } finally {
+        setLoading(false);
+      }
     };
     fetchStats();
   }, []);
 
   const fmt = (n) =>
     new Intl.NumberFormat("en-IN", {
-      style: "currency", currency: "INR", maximumFractionDigits: 0,
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
     }).format(n || 0);
 
-  const dateStr = new Date().toLocaleDateString("en-IN", {
-    weekday: "long", year: "numeric", month: "long", day: "numeric",
-  });
+  const todayLabel = new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date());
 
   return (
     <div className="layout">
       <Sidebar />
-      <div className="main-content">
+      <main className="main-content">
         <div className="container-fluid">
-          <PageHeader 
-            title={`👋 Hello, ${admin.username || "Admin"}!`} 
-            subtitle="Here's what's happening with your business today."
-            icon="📊"
+          <PageHeader
+            title={`Welcome back, ${admin.username || "Admin"}`}
+            subtitle="Overview of your inventory, sales, and customer collections"
+            icon={<DashboardIcon size={20} />}
+            rightElement={
+              <div className="pill-date-badge">
+                <CalendarIcon size={14} />
+                <span>{todayLabel}</span>
+              </div>
+            }
           />
 
           <div className="stat-grid">
-            {STAT_CARDS.map((card) => (
-              <div key={card.key} className="stat-card">
-                <div className={`stat-icon ${card.color}`}>{card.icon}</div>
+            {STAT_CARDS.map(({ key, label, Icon, color }) => (
+              <div key={key} className="stat-card">
+                <div className={`stat-icon ${color}`}>
+                  <Icon size={20} />
+                </div>
                 <div className="stat-body">
                   <div className="stat-value">
-                    {loading ? "—" : (card.key.includes("Sales") || card.key.includes("Pending") || card.key.includes("Spent") ? fmt(stats[card.key]) : stats[card.key])}
+                    {loading
+                      ? "—"
+                      : (key.includes("Sales") || key.includes("Pending") || key.includes("Spent")
+                          ? fmt(stats[key])
+                          : stats[key])}
                   </div>
-                  <div className="stat-label">{card.label}</div>
+                  <div className="stat-label">{label}</div>
+                  {!loading && key === "todaysSales" && (
+                    <div className="stat-sub">Collected: {fmt(stats.todaysPaid)}</div>
+                  )}
                 </div>
               </div>
             ))}
           </div>
 
+          <div className="dash-quick-strip">
+            <Link to="/payments" className="dash-quick-card">
+              <div className="dash-quick-icon" style={{ color: "#4f46e5" }}>
+                <CreditCardIcon size={18} />
+              </div>
+              <div>
+                <div className="dash-quick-title">Record Payment</div>
+                <div className="dash-quick-sub">Bills &amp; collections</div>
+              </div>
+            </Link>
+            <Link to="/products" className="dash-quick-card">
+              <div className="dash-quick-icon" style={{ color: "#059669", background: "#ecfdf5" }}>
+                <PackageIcon size={18} />
+              </div>
+              <div>
+                <div className="dash-quick-title">Manage Stock</div>
+                <div className="dash-quick-sub">Products &amp; pricing</div>
+              </div>
+            </Link>
+            <Link to="/customers" className="dash-quick-card">
+              <div className="dash-quick-icon" style={{ color: "#0284c7", background: "#eff6ff" }}>
+                <UsersIcon size={18} />
+              </div>
+              <div>
+                <div className="dash-quick-title">Customers</div>
+                <div className="dash-quick-sub">Directory &amp; dues</div>
+              </div>
+            </Link>
+            <Link to="/purchases" className="dash-quick-card">
+              <div className="dash-quick-icon" style={{ color: "#d97706", background: "#fffbeb" }}>
+                <ShoppingBagIcon size={18} />
+              </div>
+              <div>
+                <div className="dash-quick-title">Purchases</div>
+                <div className="dash-quick-sub">Supplier bills &amp; PDF</div>
+              </div>
+            </Link>
+            <Link to="/ai-assistant" className="dash-quick-card">
+              <div className="dash-quick-icon" style={{ color: "#7c3aed", background: "#f5f3ff" }}>
+                <SparklesIcon size={18} />
+              </div>
+              <div>
+                <div className="dash-quick-title">AI Assistant</div>
+                <div className="dash-quick-sub">Voice &amp; smart lookup</div>
+              </div>
+            </Link>
+          </div>
+
           <div className="dashboard-row">
             <div className="card-panel">
-              <h3 className="panel-title">Recent Payments</h3>
+              <div className="panel-header-row">
+                <h3 className="panel-title">Recent Payments</h3>
+                <Link to="/payments" className="panel-link-btn">View all →</Link>
+              </div>
               <div className="activity-list">
-                {stats.recentPayments.length === 0 ? <p className="empty-msg">No recent payments.</p> : stats.recentPayments.map(p => (
-                  <div key={p._id} className="activity-item">
-                    <div className="activity-icon pay">💳</div>
-                    <div className="activity-details">
-                      <div className="activity-main">{p.customerName}</div>
-                      <div className="activity-sub">{p.shopName} • {p.paymentStatus}</div>
+                {stats.recentPayments.length === 0 ? (
+                  <p className="empty-msg">No recent payments recorded yet.</p>
+                ) : (
+                  stats.recentPayments.map((p) => (
+                    <div key={p._id} className="activity-item">
+                      <div className="activity-icon pay" style={{ color: "#059669" }}>
+                        <CreditCardIcon size={16} />
+                      </div>
+                      <div className="activity-details">
+                        <div className="activity-main">{p.customerName}</div>
+                        <div className="activity-sub">{p.shopName || "Walk-in"} • {p.paymentStatus}</div>
+                      </div>
+                      <div className="activity-amount num-cell">+{fmt(p.paidAmount)}</div>
                     </div>
-                    <div className="activity-amount">+{fmt(p.paidAmount)}</div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
             <div className="card-panel">
-              <h3 className="panel-title">⚠️ Low Stock Alerts</h3>
+              <div className="panel-header-row">
+                <h3 className="panel-title">Low Stock Alerts</h3>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  {stats.lowStockProducts.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => navigate("/purchases", { state: { restockItems: stats.lowStockProducts } })}
+                      style={{ fontSize: 12, padding: "4px 10px" }}
+                    >
+                      <ShoppingBagIcon size={12} /> Restock All
+                    </button>
+                  )}
+                  <Link to="/products" className="panel-link-btn">Manage →</Link>
+                </div>
+              </div>
               <div className="activity-list">
-                {stats.lowStockProducts.length === 0 ? <p className="empty-msg">All good! ✨</p> : stats.lowStockProducts.map(p => (
-                  <div key={p._id} className="activity-item">
-                    <div className="activity-icon stock">📉</div>
-                    <div className="activity-details">
-                      <div className="activity-main">{p.productName} ({p.size})</div>
-                      <div className="activity-sub">{p.productType}</div>
+                {stats.lowStockProducts.length === 0 ? (
+                  <p className="empty-msg">All stock levels look healthy.</p>
+                ) : (
+                  stats.lowStockProducts.map((p) => (
+                    <div key={p._id} className="activity-item">
+                      <div className="activity-icon stock" style={{ color: "#dc2626" }}>
+                        <AlertTriangleIcon size={16} />
+                      </div>
+                      <div className="activity-details">
+                        <div className="activity-main">{p.productName} {p.size ? `(${p.size})` : ""}</div>
+                        <div className="activity-sub">{p.productType || "General"}</div>
+                      </div>
+                      <div className="activity-amount danger num-cell">{p.stockAvailable} left</div>
                     </div>
-                    <div className="activity-amount danger">{p.stockAvailable} left</div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

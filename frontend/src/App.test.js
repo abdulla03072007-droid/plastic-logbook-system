@@ -56,8 +56,8 @@ describe('Frontend - React Component Tests', () => {
 
   describe('React environment sanity checks', () => {
     test('renders plain text', () => {
-      render(<p>Plastic Logbook System</p>);
-      expect(screen.getByText('Plastic Logbook System')).toBeInTheDocument();
+      render(<p>Smart Logbook</p>);
+      expect(screen.getByText('Smart Logbook')).toBeInTheDocument();
     });
 
     test('renders multiple elements', () => {

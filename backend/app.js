@@ -6,6 +6,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const { securityHeaders, buildCorsOptions, createRateLimiter } = require('./middleware/security');
 const productRoutes = require('./routes/productRoutes');
 const authRoutes = require('./routes/authRoutes');
 const customerRoutes = require('./routes/customerRoutes');
@@ -13,13 +14,18 @@ const paymentRoutes = require('./routes/paymentRoutes');
 const purchaseRoutes = require('./routes/purchaseRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const superAdminRoutes = require('./routes/superAdminRoutes');
+const aiRoutes = require('./routes/aiRoutes');
 
 const app = express();
 
-// Middleware
-app.use(cors());
+app.disable('x-powered-by');
+
+// Security & Core Middleware
+app.use(securityHeaders);
+app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
+app.use('/api/', createRateLimiter({ windowMs: 15 * 60 * 1000, max: 600, keyPrefix: 'api' }));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -34,6 +40,7 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/purchases', purchaseRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/superadmin', superAdminRoutes);
+app.use('/api/ai', aiRoutes);
 
 // ── API 404 handler ───────────────────────────────────────────────────────────
 // Any /api/* route that didn't match above → return JSON 404

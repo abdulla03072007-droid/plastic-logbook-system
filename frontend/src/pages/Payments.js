@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Sidebar from "../components/Sidebar";
 import PageHeader from "../components/PageHeader";
 import Toast from "../components/Toast";
 import useToast from "../components/useToast";
-import { paymentAPI, customerAPI } from "../services/api";
+import { CreditCardIcon, AlertTriangleIcon, EditIcon, FileTextIcon, TrashIcon, MessageIcon, PlusIcon, ShoppingBagIcon, XIcon } from "../components/Icons";
+import { paymentAPI, customerAPI, productAPI, authAPI } from "../services/api";
 import { jsPDF } from "jspdf";
 import "jspdf-autotable";
 import "../styles/Common.css";
@@ -11,30 +12,181 @@ import "../styles/Common.css";
 const Payments = () => {
   const [customers, setCustomers] = useState([]);
   const [payments, setPayments] = useState([]);
-  const [search, setSearch] = useState("");
+  const [products, setProducts] = useState([]);
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const [quickEntries, setQuickEntries] = useState({});
   const [deleteId, setDeleteId] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [storeProfile, setStoreProfile] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("admin") || "{}"); } catch { return {}; }
+  });
+  const [itemizedModalOpen, setItemizedModalOpen] = useState(false);
+  const [itemizedBill, setItemizedBill] = useState({
+    customerId: "",
+    paymentDate: new Date().toISOString().split("T")[0],
+    paidAmount: "",
+    items: [{ productId: "", quantity: "1", unitPrice: "" }],
+  });
   const { toasts, addToast, removeToast } = useToast();
 
-  const fetchCustomers = async () => {
+  const fetchCustomers = useCallback(async () => {
     try {
       const res = await customerAPI.getAllCustomers();
       setCustomers(Array.isArray(res.data.customers) ? res.data.customers : (Array.isArray(res.data) ? res.data : []));
     } catch (err) { console.error(err); }
-  };
+  }, []);
 
-  const fetchPayments = async () => {
+  const fetchPayments = useCallback(async () => {
     try {
       const res = await paymentAPI.getAllPayments(search);
       setPayments(Array.isArray(res.data.payments) ? res.data.payments : (Array.isArray(res.data) ? res.data : []));
     } catch (err) { console.error(err); }
-  };
+  }, [search]);
+
+  const fetchProducts = useCallback(async () => {
+    try {
+      const res = await productAPI.getAllProducts();
+      setProducts(Array.isArray(res.data.products) ? res.data.products : (Array.isArray(res.data) ? res.data : []));
+    } catch { setProducts([]); }
+  }, []);
 
   useEffect(() => {
     fetchCustomers();
     fetchPayments();
-  }, [search]);
+    fetchProducts();
+    authAPI.getMe().then((r) => {
+      if (r.data?.admin) {
+        setStoreProfile(r.data.admin);
+        localStorage.setItem("admin", JSON.stringify(r.data.admin));
+      }
+    }).catch(() => {});
+    const onExternalRefresh = () => {
+      fetchCustomers();
+      fetchPayments();
+      fetchProducts();
+    };
+    window.addEventListener("smartlogbook:data-changed", onExternalRefresh);
+    return () => window.removeEventListener("smartlogbook:data-changed", onExternalRefresh);
+  }, [fetchCustomers, fetchPayments, fetchProducts]);
+
+  // ── Register voice-control globals ──────────────────────
+  useEffect(() => {
+    // ── RECEIVE PAYMENT from a specific customer by name ──
+    window.__voiceReceiveFrom = (customerName, amount) => {
+      if (!customerName) return;
+      const name = customerName.toLowerCase().trim();
+      // Find matching customer (fuzzy)
+      setCustomers(prev => {
+        const match = prev.find(c =>
+          c.customerName?.toLowerCase().includes(name) ||
+          c.shopName?.toLowerCase().includes(name)
+        );
+        if (match) {
+          // Fill quick entry for that customer
+          setQuickEntries(qe => ({
+            ...qe,
+            [match._id]: {
+              bill:  qe[match._id]?.bill || '',
+              paid:  amount !== undefined ? String(amount) : '',
+              date:  new Date().toISOString().split('T')[0],
+            },
+          }));
+          // Scroll to that customer's row and highlight it
+          setTimeout(() => {
+            const el = document.getElementById(`row-${match._id}`);
+            if (el) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              el.style.transition = 'background 0.3s';
+              el.style.background = '#d1fae5';
+              setTimeout(() => { el.style.background = ''; }, 2000);
+              const inp = el.querySelector('input[placeholder="Amount"]');
+              if (inp) { inp.focus(); inp.select(); }
+            }
+          }, 300);
+        }
+        return prev;
+      });
+    };
+
+    // ── MARK a customer as fully PAID ──
+    window.__voiceMarkPaid = (customerName) => {
+      if (!customerName) return;
+      const name = customerName.toLowerCase().trim();
+      setCustomers(prev => {
+        const match = prev.find(c =>
+          c.customerName?.toLowerCase().includes(name) ||
+          c.shopName?.toLowerCase().includes(name)
+        );
+        if (match) {
+          const due = Number(match.totalDue) || 0;
+          setQuickEntries(qe => ({
+            ...qe,
+            [match._id]: {
+              bill: '0',
+              paid: String(due),
+              date: new Date().toISOString().split('T')[0],
+            },
+          }));
+          setTimeout(() => {
+            const el = document.getElementById(`row-${match._id}`);
+            if (el) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              el.style.transition = 'background 0.3s';
+              el.style.background = '#d1fae5';
+              setTimeout(() => { el.style.background = ''; }, 2000);
+            }
+          }, 300);
+        }
+        return prev;
+      });
+    };
+
+    // ── CHECK BALANCE for a specific customer ──
+    window.__voiceCheckBalance = (customerName) => {
+      if (!customerName) return;
+      setSearch(customerName);
+    };
+
+    // ── SHOW TOP DEBTORS (sort by due descending) ──
+    window.__voiceTopDebtors = () => {
+      setSearch('');
+      setCustomers(prev => [...prev].sort((a, b) => Number(b.totalDue || 0) - Number(a.totalDue || 0)));
+    };
+
+    // ── LEGACY: fill payment for first row ──
+    window.__voiceFillPayment = (paid, bill, balance, customerName) => {
+      if (customerName) {
+        window.__voiceReceiveFrom(customerName, paid);
+        return;
+      }
+      // fallback: fill first row
+      setTimeout(() => {
+        const billInputs = document.querySelectorAll('input[placeholder="0"]');
+        const paidInputs = document.querySelectorAll('input[placeholder="Amount"]');
+        if (billInputs[0] && bill != null) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(billInputs[0], bill);
+          billInputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (paidInputs[0] && paid != null) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(paidInputs[0], paid);
+          paidInputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }, 200);
+    };
+
+    window.__voiceSetSearch = (q) => setSearch(q);
+
+    return () => {
+      delete window.__voiceReceiveFrom;
+      delete window.__voiceMarkPaid;
+      delete window.__voiceCheckBalance;
+      delete window.__voiceTopDebtors;
+      delete window.__voiceFillPayment;
+      delete window.__voiceSetSearch;
+    };
+  }, []);
 
   const getInitials = (name) => {
     if (!name) return "?";
@@ -57,26 +209,14 @@ const Payments = () => {
   };
 
   const handlePayNow = (customer, trueTotalDue) => {
-    // Find the most recent pending payment for this customer to update it
-    const pendingPayments = payments.filter(p =>
-      (p.customerId === customer._id || p.customerId === customer._id.toString() ||
-       p.customerName?.trim().toLowerCase() === customer.customerName?.trim().toLowerCase()) &&
-      p.dueAmount > 0
-    );
-    const latestPending = pendingPayments.sort((a, b) =>
-      new Date(b.paymentDate) - new Date(a.paymentDate)
-    )[0];
-
-    if (latestPending) {
-      setEditingId(latestPending._id); // triggers UPDATE on SAVE
-    }
+    setEditingId(null);
 
     setQuickEntries(prev => ({
       ...prev,
       [customer._id]: {
-        bill: trueTotalDue,
-        paid: trueTotalDue,
-        date: latestPending?.paymentDate || (prev[customer._id]?.date) || new Date().toISOString().split("T")[0]
+        bill: "0",
+        paid: String(trueTotalDue),
+        date: new Date().toISOString().split("T")[0]
       }
     }));
     setTimeout(() => {
@@ -94,31 +234,39 @@ const Payments = () => {
 
 
   const handleEntryChange = (customerId, field, value) => {
-    setQuickEntries({
-      ...quickEntries,
+    setQuickEntries(prev => ({
+      ...prev,
       [customerId]: {
-        ...(quickEntries[customerId] || { 
+        ...(prev[customerId] || { 
           bill: "", 
           paid: "", 
           date: new Date().toISOString().split("T")[0] 
         }),
         [field]: value
       }
-    });
+    }));
   };
 
   const handleEdit = (payment) => {
-    setQuickEntries({
-      ...quickEntries,
+    setQuickEntries(prev => ({
+      ...prev,
       [payment.customerId]: {
-        bill: payment.dueAmount,
-        paid: "",
-        date: payment.paymentDate
+        bill: payment.totalBill !== undefined ? String(payment.totalBill) : "",
+        paid: payment.paidAmount !== undefined ? String(payment.paidAmount) : "",
+        date: payment.paymentDate || new Date().toISOString().split("T")[0]
       }
-    });
+    }));
     setEditingId(payment._id);
     addToast(`Editing record for ${payment.customerName}`, "info");
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelEdit = (customerId) => {
+    setEditingId(null);
+    setQuickEntries(prev => ({
+      ...prev,
+      [customerId]: { bill: "", paid: "", date: new Date().toISOString().split("T")[0] }
+    }));
   };
 
   const handleQuickSave = async (customer) => {
@@ -144,39 +292,149 @@ const Payments = () => {
         paymentDate: entry.date || new Date().toISOString().split("T")[0],
       };
 
-      let res;
       if (editingId) {
-        res = await paymentAPI.updatePayment(editingId, data);
+        await paymentAPI.updatePayment(editingId, data);
         addToast("Record updated!", "success");
         setEditingId(null);
       } else {
-        res = await paymentAPI.createPayment(data);
+        await paymentAPI.createPayment(data);
         addToast("Payment saved!", "success");
       }
       
-      setQuickEntries({ ...quickEntries, [customer._id]: { bill: "", paid: "", date: new Date().toISOString().split("T")[0] } });
+      setQuickEntries(prev => ({
+        ...prev,
+        [customer._id]: { bill: "", paid: "", date: new Date().toISOString().split("T")[0] }
+      }));
       fetchPayments();
       fetchCustomers();
-      if (res.data && res.data.payment) generatePDF(res.data.payment);
     } catch (err) {
       addToast(err.response?.data?.message || "Save failed.", "error");
     }
   };
 
+  const openItemizedModal = (customer = null) => {
+    setItemizedBill({
+      customerId: customer?._id || customers[0]?._id || "",
+      paymentDate: new Date().toISOString().split("T")[0],
+      paidAmount: "",
+      items: [{ productId: "", quantity: "1", unitPrice: "" }],
+    });
+    setItemizedModalOpen(true);
+  };
+
+  const handleItemizedRowChange = (idx, field, val) => {
+    setItemizedBill((prev) => {
+      const nextItems = [...prev.items];
+      const row = { ...nextItems[idx], [field]: val };
+      if (field === "productId") {
+        const prod = products.find((p) => p._id === val);
+        row.unitPrice = prod ? String(prod.price || 0) : "";
+      }
+      nextItems[idx] = row;
+      return { ...prev, items: nextItems };
+    });
+  };
+
+  const itemizedSubtotal = itemizedBill.items.reduce((sum, row) => {
+    const qty = Number(row.quantity) || 0;
+    const rate = Number(row.unitPrice) || 0;
+    return sum + qty * rate;
+  }, 0);
+
+  const handleSaveItemizedBill = async () => {
+    const customer = customers.find((c) => c._id === itemizedBill.customerId);
+    if (!customer) {
+      addToast("Please select a customer.", "warning");
+      return;
+    }
+    const validRows = itemizedBill.items.filter((r) => r.productId && Number(r.quantity) > 0);
+    if (validRows.length === 0) {
+      addToast("Add at least one product with quantity > 0.", "warning");
+      return;
+    }
+    try {
+      const res = await paymentAPI.createPayment({
+        customerId: customer._id,
+        customerName: customer.customerName,
+        shopName: customer.shopName || "",
+        totalBill: itemizedSubtotal,
+        paidAmount: Number(itemizedBill.paidAmount || 0),
+        paymentDate: itemizedBill.paymentDate,
+        items: validRows.map((r) => ({
+          productId: r.productId,
+          quantity: Number(r.quantity),
+          unitPrice: Number(r.unitPrice || 0),
+        })),
+      });
+      addToast(`Itemized bill saved & stock deducted for ${validRows.length} product(s)!`, "success");
+      setItemizedModalOpen(false);
+      fetchPayments();
+      fetchCustomers();
+      fetchProducts();
+      if (res.data?.payment) generatePDF(res.data.payment);
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to save itemized bill.", "error");
+    }
+  };
+
+  const buildUpiPaymentLink = (amount, note = "Smart Logbook Payment") => {
+    const pa = String(storeProfile?.upiId || "").trim();
+    if (!pa) return "";
+    const pn = encodeURIComponent(storeProfile?.shopName || storeProfile?.username || "Smart Logbook");
+    const am = Math.max(0, Number(amount || 0)).toFixed(2);
+    const tn = encodeURIComponent(note);
+    return `upi://pay?pa=${encodeURIComponent(pa)}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
+  };
+
+  const getCustomerOverdueDays = (customer) => {
+    const dueTxns = payments.filter(
+      (p) => String(p.customerId || "") === String(customer._id || "") && Number(p.totalBill || 0) > Number(p.paidAmount || 0)
+    );
+    const refDates = (dueTxns.length > 0 ? dueTxns : payments.filter((p) => String(p.customerId || "") === String(customer._id || "")))
+      .map((p) => p.paymentDate)
+      .filter(Boolean)
+      .sort();
+    if (refDates.length === 0) return 0;
+    const oldest = new Date(`${refDates[0]}T00:00:00`);
+    if (Number.isNaN(oldest.getTime())) return 0;
+    return Math.max(0, Math.floor((Date.now() - oldest.getTime()) / 86400000));
+  };
+
   const generatePDF = (item) => {
     const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.text("PAYMENT RECEIPT", 105, 20, { align: "center" });
-    doc.setFontSize(12);
-    doc.text(`Receipt No: ${item._id?.slice(-6).toUpperCase()}`, 20, 40);
-    doc.text(`Date: ${item.paymentDate}`, 150, 40);
-    doc.line(20, 45, 190, 45);
+    doc.setFontSize(18);
+    doc.text(storeProfile?.shopName ? storeProfile.shopName.toUpperCase() : "PAYMENT RECEIPT", 105, 18, { align: "center" });
+    doc.setFontSize(10);
+    if (storeProfile?.shopName) {
+      doc.text(`PAYMENT RECEIPT${storeProfile?.gstin ? ` | GSTIN: ${storeProfile.gstin}` : ""}`, 105, 25, { align: "center" });
+    }
+    doc.setFontSize(11);
+    doc.text(`Receipt No: ${item._id?.slice(-6).toUpperCase()}`, 20, 38);
+    doc.text(`Date: ${item.paymentDate}`, 150, 38);
+    doc.line(20, 43, 190, 43);
     
-    doc.text(`Customer Name: ${item.customerName}`, 20, 60);
-    doc.text(`Shop Name: ${item.shopName}`, 20, 70);
-    
+    doc.text(`Customer Name: ${item.customerName}`, 20, 56);
+    doc.text(`Shop Name: ${item.shopName || "—"}`, 20, 64);
+
+    let nextStartY = 74;
+    if (Array.isArray(item.items) && item.items.length > 0) {
+      doc.autoTable({
+        startY: nextStartY,
+        head: [["Product", "Qty", "Rate (Rs.)", "Total (Rs.)"]],
+        body: item.items.map((prod) => [
+          prod.productName,
+          String(prod.quantity),
+          Number(prod.unitPrice || 0).toFixed(2),
+          Number(prod.lineTotal || 0).toFixed(2),
+        ]),
+        theme: "grid",
+        headStyles: { fillColor: [15, 23, 42] },
+      });
+      nextStartY = doc.lastAutoTable.finalY + 8;
+    }
+
     doc.autoTable({
-      startY: 80,
+      startY: nextStartY,
       head: [["Description", "Amount (Rs.)"]],
       body: [
         ["Balance Before", (item.dueAmount + item.paidAmount - item.totalBill).toFixed(2)],
@@ -185,11 +443,73 @@ const Payments = () => {
         ["Current Balance", item.dueAmount.toFixed(2)]
       ],
       theme: "grid",
-      headStyles: { fillColor: [30, 64, 175] } // Deep Bank Blue
+      headStyles: { fillColor: [30, 64, 175] }
     });
-    
-    doc.text("Thank you for your business!", 105, doc.lastAutoTable.finalY + 20, { align: "center" });
+
+    const footerY = doc.lastAutoTable.finalY + 14;
+    if (storeProfile?.upiId && Number(item.dueAmount || 0) > 0) {
+      doc.setFontSize(10);
+      doc.text(`Pay balance via UPI ID: ${storeProfile.upiId}`, 105, footerY, { align: "center" });
+      doc.text("Thank you for your business!", 105, footerY + 8, { align: "center" });
+    } else {
+      doc.text("Thank you for your business!", 105, footerY + 4, { align: "center" });
+    }
     doc.save(`Receipt_${item.customerName}.pdf`);
+  };
+
+  const openWhatsAppReminder = (customer, dueValue) => {
+    const rawDigits = String(customer?.phoneNumber || "").replace(/\D/g, "");
+    const upiLink = buildUpiPaymentLink(dueValue, `Balance ${customer?.customerName || ""}`);
+    const upiSuffix = upiLink ? `\nPay easily via UPI (${storeProfile.upiId}): ${upiLink}` : "";
+    const shopPrefix = storeProfile?.shopName ? `[${storeProfile.shopName}] ` : "";
+    const msg = `${shopPrefix}Reminder: Hi ${customer?.customerName || ""}, your pending balance${customer?.shopName ? ` (${customer.shopName})` : ""} is ₹${Number(dueValue || 0).toLocaleString("en-IN")}. Please settle at your convenience.${upiSuffix}`;
+    if (rawDigits.length >= 10) {
+      const targetPhone = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
+      window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    addToast(`No valid phone number saved for ${customer?.customerName || "customer"}. Opening message composer.`, "warning");
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+  };
+
+  const generateCustomerStatementPDF = (customer) => {
+    const customerTxns = payments.filter(
+      (p) => String(p.customerId || "") === String(customer._id || "")
+    );
+    const doc = new jsPDF();
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(18);
+    doc.setTextColor(15, 23, 42);
+    doc.text(storeProfile?.shopName ? `${storeProfile.shopName} — PASSBOOK STATEMENT` : "CUSTOMER PASSBOOK STATEMENT", 14, 18);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Customer: ${customer.customerName || "—"}  |  Shop: ${customer.shopName || "—"}`, 14, 26);
+    doc.text(`Phone: ${customer.phoneNumber || "—"}  |  Outstanding Due: Rs. ${Number(customer.totalDue || 0).toLocaleString("en-IN")}`, 14, 32);
+    if (storeProfile?.upiId) {
+      doc.text(`Store UPI ID: ${storeProfile.upiId}${storeProfile?.phoneNumber ? `  |  Store Phone: ${storeProfile.phoneNumber}` : ""}`, 14, 38);
+    }
+
+    const rows = customerTxns.map((p) => [
+      p.paymentDate || "—",
+      Number(p.totalBill || 0).toFixed(2),
+      Number(p.paidAmount || 0).toFixed(2),
+      Number(p.dueAmount || 0).toFixed(2),
+      p.paymentStatus || "—",
+    ]);
+
+    doc.autoTable({
+      startY: storeProfile?.upiId ? 44 : 38,
+      head: [["Date", "Bill (Rs.)", "Paid (Rs.)", "Balance (Rs.)", "Status"]],
+      body: rows.length > 0 ? rows : [["—", "0.00", "0.00", Number(customer.totalDue || 0).toFixed(2), "No transactions"]],
+      theme: "grid",
+      headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255] },
+      styles: { fontSize: 9.5, cellPadding: 4 },
+    });
+
+    doc.save(`Statement_${customer.customerName || "Customer"}.pdf`);
+    addToast(`Downloaded statement for ${customer.customerName}`, "success");
   };
 
   const confirmDelete = async () => {
@@ -216,6 +536,8 @@ const Payments = () => {
     p.shopName?.toLowerCase().includes(search.toLowerCase())
   );
 
+  const pendingCustomers = filteredCustomers.filter(c => Number(c.totalDue || 0) > 0);
+
   return (
     <div className="layout">
       <Sidebar />
@@ -226,7 +548,8 @@ const Payments = () => {
         {/* ── UNIFIED MODERN HEADER ──────────────────────────── */}
         <PageHeader 
           title="Easy Payments" 
-          icon="💳" 
+          subtitle="Record customer bills, collect dues, and print PDF receipts"
+          icon={<CreditCardIcon size={20} />} 
           search={search} 
           setSearch={setSearch} 
           placeholder="Search by customer name or shop..."
@@ -252,13 +575,7 @@ const Payments = () => {
                 </thead>
                 <tbody>
                   {filteredCustomers.slice(0, 5).map(c => {
-                    // CALCULATE TRUE TOTAL FROM HISTORY
-                    const customerHistory = payments.filter(p => 
-                      p.customerId === c._id || 
-                      p.customerId === c._id.toString() || 
-                      p.customerName.trim().toLowerCase() === c.customerName.trim().toLowerCase()
-                    );
-                    const trueTotalDue = customerHistory.reduce((sum, p) => sum + (p.dueAmount || 0), 0);
+                    const trueTotalDue = Number(c.totalDue || 0);
 
                     return (
                       <tr key={c._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -296,36 +613,24 @@ const Payments = () => {
                         <td style={{ padding: '15px' }}>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <button 
-                              onClick={() => addToast(`Reminder sent to ${c.customerName}`, "info")}
-                              style={{ 
-                                background: '#f1f5f9', 
-                                color: '#64748b', 
-                                border: 'none', 
-                                padding: '8px 14px', 
-                                borderRadius: '10px', 
-                                fontWeight: 700,
-                                fontSize: 12,
-                                cursor: 'pointer'
-                              }}
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => openWhatsAppReminder(c, trueTotalDue)}
                             >
-                              💬 Remind
+                              <MessageIcon size={13} /> Remind
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => generateCustomerStatementPDF(c)}
+                              title="Download customer ledger statement PDF"
+                            >
+                              <FileTextIcon size={13} /> Statement
                             </button>
                             {trueTotalDue > 0 && (
                               <button 
+                                className="btn btn-primary btn-sm"
                                 onClick={() => handlePayNow(c, trueTotalDue)}
-                                style={{ 
-                                  background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', 
-                                  color: 'white', 
-                                  border: 'none', 
-                                  padding: '8px 14px', 
-                                  borderRadius: '10px', 
-                                  fontWeight: 700,
-                                  fontSize: 12,
-                                  cursor: 'pointer',
-                                  boxShadow: '0 4px 10px rgba(16, 185, 129, 0.3)'
-                                }}
                               >
-                                💳 Pay Now
+                                <CreditCardIcon size={13} /> Pay Now
                               </button>
                             )}
                           </div>
@@ -339,25 +644,26 @@ const Payments = () => {
           </div>
         )}
 
-        <div className="page-body" style={{ display: 'flex', flexDirection: 'column', gap: '30px' }}>
+        <div className="page-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '30px' }}>
           
           {/* ── CUSTOMER LIST TABLE ────────────────────────────── */}
-          <div className="list-card" style={{ 
-            borderRadius: '24px', 
-            border: 'none', 
-            boxShadow: '0 10px 40px rgba(0,0,0,0.06)',
-            background: 'white',
-            overflow: 'hidden'
-          }}>
-            <div className="list-card-header" style={{ 
-              background: 'linear-gradient(to right, #ffffff, #f8fafc)',
-              padding: '20px 25px', 
-              borderBottom: '1px solid #f1f5f9' 
-            }}>
-              <h3 style={{ margin: 0, color: '#0f172a', fontWeight: 800, fontSize: '1.1rem' }}>🛒 Customer Collections</h3>
+          <div className="list-card">
+            <div className="list-card-header" style={{ flexWrap: "wrap", gap: 10 }}>
+              <h3 style={{ margin: 0, color: '#0f172a', fontWeight: 700, fontSize: '1.05rem' }}>Customer Collections</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => openItemizedModal(null)}
+                  disabled={customers.length === 0 || products.length === 0}
+                >
+                  <ShoppingBagIcon size={13} /> Itemized Bill
+                </button>
+                <span className="badge badge-info">{filteredCustomers.length} customers</span>
+              </div>
             </div>
-            <div style={{ maxHeight: '450px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
+            <div className="collections-scroll-wrap">
+              <table className="data-table mobile-entry-table mobile-entry-collections" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
                 <thead style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 5 }}>
                   <tr>
                     <th style={{ padding: '15px 25px', fontSize: 12, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>CUSTOMER / SHOP</th>
@@ -377,7 +683,7 @@ const Payments = () => {
                         background: isEditingThis ? '#f0f7ff' : 'white',
                         transition: 'background 0.3s ease'
                       }}>
-                        <td style={{ padding: '15px 25px' }}>
+                        <td className="mobile-span-2" style={{ padding: '15px 25px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                             <div style={{
                               width: 44, height: 44, borderRadius: '50%',
@@ -392,20 +698,25 @@ const Payments = () => {
                             </div>
                             <div>
                               <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '0.95rem' }}>{c.customerName}</div>
-                              <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 500 }}>{c.shopName}</div>
+                              <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 500 }}>
+                                {c.shopName ? `${c.shopName} • ` : ""}
+                                <span style={{ color: Number(c.totalDue || 0) > 0 ? '#dc2626' : '#059669', fontWeight: 700 }}>
+                                  {Number(c.totalDue || 0) > 0 ? `Due: ₹${Number(c.totalDue).toLocaleString("en-IN")}` : "Settled"}
+                                </span>
+                              </div>
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Bill (₹)">
                           <input 
                             type="number"
                             placeholder="0"
-                            value={entry.bill === "" ? (isEditingThis ? entry.bill : c.totalDue || "") : entry.bill}
+                            value={entry.bill}
                             onChange={(e) => handleEntryChange(c._id, "bill", e.target.value)}
                             style={{ width: '100px', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '10px' }}
                           />
                         </td>
-                        <td>
+                        <td data-label="Payment (₹)">
                           <input 
                             type="number"
                             placeholder="Amount"
@@ -422,7 +733,7 @@ const Payments = () => {
                             }}
                           />
                         </td>
-                        <td>
+                        <td className="mobile-span-2" data-label="Date">
                           <input 
                             type="date"
                             value={entry.date}
@@ -430,22 +741,35 @@ const Payments = () => {
                             style={{ width: '140px', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '8px' }}
                           />
                         </td>
-                        <td style={{ padding: '18px 25px' }}>
-                          <button 
-                            className="btn btn-primary" 
-                            onClick={() => handleQuickSave(c)}
-                            style={{ 
-                              padding: '10px 20px', 
-                              borderRadius: '12px', 
-                              background: '#4f46e5',
-                              boxShadow: '0 4px 10px rgba(79, 70, 229, 0.2)',
-                              border: 'none',
-                              fontWeight: 700,
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {isEditingThis ? "✅ UPDATE" : "💾 SAVE"}
-                          </button>
+                        <td className="mobile-span-2 mobile-action-cell" style={{ padding: '18px 25px' }}>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <button 
+                              className="btn btn-primary btn-sm" 
+                              onClick={() => handleQuickSave(c)}
+                            >
+                              {isEditingThis ? "Update" : "Save"}
+                            </button>
+                            {!isEditingThis && products.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => openItemizedModal(c)}
+                                title="Create itemized product bill"
+                              >
+                                <ShoppingBagIcon size={13} /> Items
+                              </button>
+                            )}
+                            {isEditingThis && (
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleCancelEdit(c._id)}
+                                title="Cancel Edit"
+                                style={{ borderRadius: '10px', padding: '10px 12px' }}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -455,91 +779,93 @@ const Payments = () => {
             </div>
           </div>
 
-          <div style={{ marginTop: '30px' }}></div>
-
-          {/* ── PROFESSIONAL PENDING DUES TABLE (INDIVIDUAL BILLS) ── */}
-          {filteredPayments.filter(p => p.dueAmount > 0).length > 0 && (
-            <div className="list-card" style={{ 
-              marginBottom: '30px', 
-              borderRadius: '24px', 
-              border: 'none', 
-              boxShadow: '0 20px 50px rgba(220, 38, 38, 0.08)',
-              background: 'white',
-              overflow: 'hidden'
-            }}>
+          {/* ── CUSTOMER PENDING DUES TABLE (MATCHES LEDGER BALANCE) ── */}
+          {pendingCustomers.length > 0 && (
+            <div className="list-card">
               <div className="list-card-header" style={{ 
-                padding: '22px 25px', 
                 borderBottom: '1px solid #fee2e2', 
                 background: 'linear-gradient(to right, #fff5f5, #ffffff)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: 12 
+                justifyContent: 'flex-start',
+                gap: 10 
               }}>
-                <div style={{ background: '#fee2e2', padding: '8px', borderRadius: '12px' }}>⚠️</div>
-                <h3 style={{ margin: 0, color: '#991b1b', fontSize: 18, fontWeight: 900 }}>
-                  Pending Dues ({filteredPayments.filter(p => p.dueAmount > 0).length})
+                <span style={{ color: '#dc2626', display: 'flex' }}><AlertTriangleIcon size={18} /></span>
+                <h3 style={{ margin: 0, color: '#991b1b', fontSize: '1.05rem', fontWeight: 700 }}>
+                  Pending Dues ({pendingCustomers.length})
                 </h3>
               </div>
-              <div style={{ padding: '0', overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                  <thead style={{ background: '#fef2f2', borderBottom: '1px solid #fee2e2' }}>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="data-table">
+                  <thead>
                     <tr>
-                      <th style={{ padding: '15px 25px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>#</th>
-                      <th style={{ padding: '15px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Customer</th>
-                      <th style={{ padding: '15px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Bill</th>
-                      <th style={{ padding: '15px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Paid</th>
-                      <th style={{ padding: '15px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Due</th>
-                      <th style={{ padding: '15px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Date</th>
-                      <th style={{ padding: '15px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Status</th>
-                      <th style={{ padding: '15px 25px', fontSize: 11, color: '#991b1b', textTransform: 'uppercase', fontWeight: 800 }}>Action</th>
+                      <th>#</th>
+                      <th>Customer</th>
+                      <th>Shop</th>
+                      <th>Outstanding Due</th>
+                      <th>Status</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredPayments.filter(p => p.dueAmount > 0).map((p, idx) => (
-                      <tr key={p._id} style={{ borderBottom: '1px solid #fef2f2' }}>
-                        <td style={{ padding: '18px 25px', color: '#f87171', fontWeight: 700 }}>{idx + 1}</td>
-                        <td style={{ padding: '15px' }}>
-                          <div style={{ fontWeight: 800, color: '#1e293b' }}>{p.customerName}</div>
-                          <div style={{ fontSize: 10, color: '#94a3b8', fontWeight: 600 }}>{p.shopName}</div>
-                        </td>
-                        <td style={{ padding: '15px', color: '#475569', fontWeight: 600 }}>₹{p.totalBill}</td>
-                        <td style={{ padding: '15px', color: '#059669', fontWeight: 700 }}>₹{p.paidAmount}</td>
-                        <td style={{ padding: '15px', fontWeight: 900, color: '#dc2626', fontSize: '1.1rem' }}>₹{p.dueAmount}</td>
-                        <td style={{ padding: '15px', color: '#64748b', fontSize: 12, fontWeight: 500 }}>{p.paymentDate}</td>
-                        <td style={{ padding: '15px' }}>
-                          <span style={{ 
-                            background: '#fef3c7', 
-                            color: '#92400e', 
-                            padding: '8px 16px', 
-                            borderRadius: '12px', 
-                            fontSize: 11, 
-                            fontWeight: 800,
-                            letterSpacing: '0.5px',
-                            boxShadow: '0 4px 10px rgba(251, 191, 36, 0.2)'
-                          }}>
-                            ⏳ PENDING
-                          </span>
-                        </td>
-                        <td style={{ padding: '18px 25px' }}>
-                          <button 
-                            onClick={() => handleEdit(p)}
-                            style={{ 
-                              background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)', 
-                              color: 'white', 
-                              border: 'none', 
-                              padding: '10px 20px', 
-                              borderRadius: '14px', 
-                              fontWeight: 800,
-                              fontSize: 12,
-                              cursor: 'pointer',
-                              boxShadow: '0 6px 15px rgba(79, 70, 229, 0.3)'
-                            }}
-                          >
-                            💳 Pay Now
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {pendingCustomers.map((c, idx) => {
+                      const due = Number(c.totalDue || 0);
+                      const ageDays = getCustomerOverdueDays(c);
+                      const upiUrl = buildUpiPaymentLink(due, `Balance ${c.customerName}`);
+                      return (
+                        <tr key={c._id}>
+                          <td className="num-cell" style={{ color: '#94a3b8', fontWeight: 600 }}>{idx + 1}</td>
+                          <td style={{ fontWeight: 700, color: '#0f172a' }}>{c.customerName}</td>
+                          <td style={{ color: '#64748b' }}>{c.shopName || "—"}</td>
+                          <td className="num-cell" style={{ fontWeight: 800, color: '#dc2626' }}>₹{due.toLocaleString("en-IN")}</td>
+                          <td>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                              <span className="badge badge-warning">Pending</span>
+                              {ageDays >= 7 && (
+                                <span className={`badge ${ageDays >= 30 ? "badge-error" : "badge-warning"}`}>
+                                  {ageDays >= 30 ? "30d+" : `${ageDays}d`} overdue
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="table-actions">
+                              {upiUrl && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(upiUrl);
+                                    addToast(`Copied UPI link for ${c.customerName}!`, "success");
+                                  }}
+                                  title={`Copy UPI pay link (${storeProfile.upiId})`}
+                                >
+                                  UPI
+                                </button>
+                              )}
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => openWhatsAppReminder(c, due)}
+                                title="Send WhatsApp reminder"
+                              >
+                                <MessageIcon size={13} /> Remind
+                              </button>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => generateCustomerStatementPDF(c)}
+                                title="Download passbook statement"
+                              >
+                                <FileTextIcon size={13} /> Statement
+                              </button>
+                              <button 
+                                className="btn btn-primary btn-sm"
+                                onClick={() => handlePayNow(c, due)}
+                              >
+                                <CreditCardIcon size={13} /> Pay Now
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -547,63 +873,52 @@ const Payments = () => {
           )}
 
           {/* ── RECENT HISTORY TABLE ────────────────────────────── */}
-          <div className="list-card" style={{ 
-            borderRadius: '24px', 
-            border: 'none', 
-            boxShadow: '0 10px 40px rgba(0,0,0,0.05)',
-            background: 'white',
-            overflow: 'hidden',
-            marginBottom: '40px'
-          }}>
-            <div className="list-card-header" style={{ 
-              background: 'linear-gradient(to right, #ffffff, #f8fafc)',
-              padding: '22px 25px', 
-              borderBottom: '1px solid #f1f5f9' 
-            }}>
-              <h3 style={{ margin: 0, color: '#0f172a', fontWeight: 800, fontSize: '1.1rem' }}>📜 Recent History (Digital Passbook)</h3>
+          <div className="list-card" style={{ marginBottom: '24px' }}>
+            <div className="list-card-header">
+              <h3 style={{ margin: 0, color: '#0f172a', fontWeight: 700, fontSize: '1.05rem' }}>Recent History (Digital Passbook)</h3>
+              <span className="badge badge-info">{filteredPayments.length} records</span>
             </div>
-            <div style={{ maxHeight: '600px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
+            <div style={{ maxHeight: '600px', overflowY: 'auto', overflowX: 'auto' }}>
+              <table className="data-table" style={{ borderCollapse: 'separate', borderSpacing: 0 }}>
                 <thead style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10 }}>
                   <tr>
-                    <th style={{ padding: '15px 25px', fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px' }}>Customer</th>
-                    <th style={{ padding: '15px', fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px' }}>Bill (DR)</th>
-                    <th style={{ padding: '15px', fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px' }}>Paid (CR)</th>
-                    <th style={{ padding: '15px', fontSize: 11, color: '#1e40af', textTransform: 'uppercase', letterSpacing: '1px' }}>Balance</th>
-                    <th style={{ padding: '15px', fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px' }}>Status</th>
-                    <th style={{ padding: '15px 25px', fontSize: 11, color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px' }}>Action</th>
+                    <th>Customer</th>
+                    <th>Bill (DR)</th>
+                    <th>Paid (CR)</th>
+                    <th>Balance</th>
+                    <th>Status</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredPayments.map(p => (
-                    <tr key={p._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '18px 25px' }}>
-                        <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '0.95rem' }}>{p.customerName}</div>
-                        <div style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500 }}>{p.paymentDate}</div>
+                    <tr key={p._id}>
+                      <td>
+                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{p.customerName}</div>
+                        <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 500 }}>
+                          {p.paymentDate}
+                          {Array.isArray(p.items) && p.items.length > 0 && (
+                            <span style={{ marginLeft: 6, color: '#4f46e5', fontWeight: 700 }}>
+                              • {p.items.length} product{p.items.length > 1 ? "s" : ""}
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td style={{ padding: '15px', color: '#64748b', fontWeight: 600 }}>₹{p.totalBill}</td>
-                      <td style={{ padding: '15px', color: '#059669', fontWeight: 700 }}>₹{p.paidAmount}</td>
-                      <td style={{ padding: '15px', background: 'rgba(59, 130, 246, 0.03)' }}>
-                        <span style={{ fontWeight: 900, color: '#1e40af', fontSize: '1rem' }}>₹{p.dueAmount}</span>
+                      <td className="num-cell" style={{ color: '#475569', fontWeight: 600 }}>₹{Number(p.totalBill || 0).toLocaleString("en-IN")}</td>
+                      <td className="num-cell" style={{ color: '#059669', fontWeight: 700 }}>₹{Number(p.paidAmount || 0).toLocaleString("en-IN")}</td>
+                      <td className="num-cell" style={{ fontWeight: 800, color: Number(p.dueAmount) > 0 ? '#dc2626' : '#0f172a' }}>
+                        ₹{Number(p.dueAmount || 0).toLocaleString("en-IN")}
                       </td>
-                      <td style={{ padding: '15px' }}>
-                        <span style={{ 
-                          background: p.paymentStatus === 'Paid' ? '#d1fae5' : '#fee2e2', 
-                          color: p.paymentStatus === 'Paid' ? '#065f46' : '#991b1b', 
-                          padding: '6px 14px', 
-                          borderRadius: '12px', 
-                          fontSize: 10, 
-                          fontWeight: 800,
-                          letterSpacing: '0.5px'
-                        }}>
+                      <td>
+                        <span className={`badge ${p.paymentStatus === 'Paid' ? 'badge-success' : p.paymentStatus === 'Partial' ? 'badge-warning' : 'badge-error'}`}>
                           {p.paymentStatus}
                         </span>
                       </td>
-                      <td style={{ padding: '18px 25px' }}>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button className="btn btn-sm" onClick={() => handleEdit(p)} style={{ background: '#f1f5f9', borderRadius: '10px', padding: '6px 10px' }} title="Edit Record">✏️</button>
-                          <button className="btn btn-sm" onClick={() => generatePDF(p)} style={{ background: '#eff6ff', color: '#3b82f6', borderRadius: '10px', padding: '6px 10px' }} title="Print Receipt">📄</button>
-                          <button className="btn btn-sm" onClick={() => setDeleteId(p._id)} style={{ background: '#fff1f2', color: '#e11d48', borderRadius: '10px', padding: '6px 10px' }} title="Delete Record">🗑</button>
+                      <td>
+                        <div className="table-actions">
+                          <button className="btn btn-secondary btn-sm" onClick={() => handleEdit(p)} title="Edit Record"><EditIcon size={13} /></button>
+                          <button className="btn btn-secondary btn-sm" onClick={() => generatePDF(p)} title="Print Receipt"><FileTextIcon size={13} /></button>
+                          <button className="btn btn-danger btn-sm" onClick={() => setDeleteId(p._id)} title="Delete Record"><TrashIcon size={13} /></button>
                         </div>
                       </td>
                     </tr>
@@ -616,15 +931,155 @@ const Payments = () => {
       </div>
     </div>
 
+      {itemizedModalOpen && (
+        <div className="modal-overlay" onClick={() => setItemizedModalOpen(false)}>
+          <div className="modal-box" style={{ maxWidth: 680, width: "95%", textAlign: "left" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Itemized Sales Bill</h3>
+                <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "#64748b" }}>
+                  Select products &amp; quantities — automatically calculates total and deducts inventory stock.
+                </p>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => setItemizedModalOpen(false)}><XIcon size={14} /></button>
+            </div>
+
+            <div className="responsive-grid-2-date" style={{ marginBottom: 14 }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label>Customer</label>
+                <select
+                  value={itemizedBill.customerId}
+                  onChange={(e) => setItemizedBill((p) => ({ ...p, customerId: e.target.value }))}
+                  style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #cbd5e1" }}
+                >
+                  {customers.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.customerName}{c.shopName ? ` (${c.shopName})` : ""} — Due: ₹{Number(c.totalDue || 0).toLocaleString("en-IN")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label>Date</label>
+                <input
+                  type="date"
+                  value={itemizedBill.paymentDate}
+                  onChange={(e) => setItemizedBill((p) => ({ ...p, paymentDate: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="itemized-scroll-wrap">
+              <table className="data-table mobile-entry-table mobile-entry-items">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th style={{ width: 90 }}>Qty</th>
+                    <th style={{ width: 105 }}>Rate (₹)</th>
+                    <th style={{ width: 105 }}>Line Total</th>
+                    <th style={{ width: 45 }}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {itemizedBill.items.map((row, idx) => (
+                    <tr key={idx}>
+                      <td className="mobile-span-2" data-label="Product">
+                        <select
+                          value={row.productId}
+                          onChange={(e) => handleItemizedRowChange(idx, "productId", e.target.value)}
+                          style={{ width: "100%", padding: "7px 8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 13 }}
+                        >
+                          <option value="">Select product...</option>
+                          {products.map((prod) => (
+                            <option key={prod._id} value={prod._id} disabled={Number(prod.stockAvailable || 0) <= 0}>
+                              {prod.productName} (Stock: {prod.stockAvailable}, ₹{prod.price})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td data-label="Qty">
+                        <input
+                          type="number"
+                          min="1"
+                          value={row.quantity}
+                          onChange={(e) => handleItemizedRowChange(idx, "quantity", e.target.value)}
+                          style={{ width: "100%", padding: "7px", borderRadius: 6, border: "1px solid #cbd5e1" }}
+                        />
+                      </td>
+                      <td data-label="Rate (₹)">
+                        <input
+                          type="number"
+                          min="0"
+                          value={row.unitPrice}
+                          onChange={(e) => handleItemizedRowChange(idx, "unitPrice", e.target.value)}
+                          style={{ width: "100%", padding: "7px", borderRadius: 6, border: "1px solid #cbd5e1" }}
+                        />
+                      </td>
+                      <td className="num-cell" data-label="Line Total" style={{ fontWeight: 700 }}>
+                        ₹{((Number(row.quantity) || 0) * (Number(row.unitPrice) || 0)).toLocaleString("en-IN")}
+                      </td>
+                      <td className="mobile-row-end">
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          disabled={itemizedBill.items.length === 1}
+                          onClick={() => setItemizedBill((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))}
+                        >
+                          <XIcon size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setItemizedBill((p) => ({ ...p, items: [...p.items, { productId: "", quantity: "1", unitPrice: "" }] }))}
+              >
+                <PlusIcon size={13} /> Add Line Item
+              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                <div>
+                  <span style={{ fontSize: 12, color: "#64748b", marginRight: 6 }}>Bill Total:</span>
+                  <strong style={{ fontSize: 17, color: "#0f172a" }}>₹{itemizedSubtotal.toLocaleString("en-IN")}</strong>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 12, color: "#64748b" }}>Paid (₹):</span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={itemizedBill.paidAmount}
+                    onChange={(e) => setItemizedBill((p) => ({ ...p, paidAmount: e.target.value }))}
+                    style={{ width: 110, padding: "7px 9px", borderRadius: 8, border: "1px solid #10b981", background: "#f0fdf4", fontWeight: 700 }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button className="btn btn-secondary" onClick={() => setItemizedModalOpen(false)}>Cancel</button>
+              <button className="btn btn-primary" onClick={handleSaveItemizedBill}>
+                <FileTextIcon size={14} /> Save Bill &amp; Print PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deleteId && (
         <div className="modal-overlay" onClick={() => setDeleteId(null)}>
-          <div className="modal-box" style={{ borderRadius: '24px', padding: '40px' }}>
-            <div style={{ fontSize: '40px', marginBottom: '20px' }}>⚠️</div>
-            <h3 style={{ margin: '0 0 10px 0' }}>Delete Transaction?</h3>
-            <p style={{ color: '#64748b', marginBottom: '30px' }}>Deleting this will recalculate the customer's balance.</p>
-            <div style={{ display: 'flex', gap: '15px' }}>
-              <button className="btn btn-danger" style={{ flex: 1, height: '45px', borderRadius: '12px' }} onClick={confirmDelete}>YES, DELETE</button>
-              <button className="btn btn-secondary" style={{ flex: 1, height: '45px', borderRadius: '12px' }} onClick={() => setDeleteId(null)}>CANCEL</button>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div style={{ color: '#dc2626', marginBottom: 14 }}><AlertTriangleIcon size={32} /></div>
+            <h3>Delete Transaction?</h3>
+            <p>Deleting this will recalculate the customer's balance.</p>
+            <div className="modal-actions">
+              <button className="btn btn-secondary" onClick={() => setDeleteId(null)}>Cancel</button>
+              <button className="btn btn-danger" onClick={confirmDelete}>Yes, Delete</button>
             </div>
           </div>
         </div>

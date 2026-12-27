@@ -11,25 +11,12 @@ root.render(
   </React.StrictMode>
 );
 
-// If you want to start measuring performance in your app, pass a function
-// to log results (for example: reportWebVitals(console.log))
-// or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
 reportWebVitals();
 
+// Auto-unregister any old service workers to prevent cache errors
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/service-worker.js')
-      .then(reg => {
-        console.log('✅ Service Worker V2 Ready');
-        // Force update check on load
-        reg.update();
-      })
-      .catch(err => console.error('❌ SW Error:', err));
-  });
-
-  // Listen for the new service worker taking control
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    console.log('🚀 New Version Detected! Refreshing...');
-    window.location.reload();
+  navigator.serviceWorker.getRegistrations().then((registrations) => {
+    registrations.forEach((reg) => reg.unregister());
   });
 }
+

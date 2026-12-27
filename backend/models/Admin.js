@@ -22,6 +22,39 @@ const adminSchema = new mongoose.Schema(
     isSuperAdmin: {
       type: Boolean,
       default: false
+    },
+    shopName: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    phoneNumber: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    shopAddress: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    gstin: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    upiId: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    resetPasswordTokenHash: {
+      type: String,
+      default: null
+    },
+    resetPasswordExpiresAt: {
+      type: Date,
+      default: null
     }
   },
   {
