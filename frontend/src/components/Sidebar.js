@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
   DashboardIcon,
@@ -59,6 +59,8 @@ const Sidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const avatarWrapRef = useRef(null);
   const admin = safeParseAdmin();
   const activeTenant = safeParseTenant();
   const initials = (admin.username || "A").slice(0, 2).toUpperCase();
@@ -66,10 +68,23 @@ const Sidebar = () => {
 
   useEffect(() => {
     setMoreOpen(false);
+    setAvatarMenuOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!avatarMenuOpen) return;
+    const onPointerDown = (e) => {
+      if (avatarWrapRef.current && !avatarWrapRef.current.contains(e.target)) {
+        setAvatarMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [avatarMenuOpen]);
 
   const handleLogout = () => {
     setMoreOpen(false);
+    setAvatarMenuOpen(false);
     localStorage.removeItem("token");
     localStorage.removeItem("admin");
     try { sessionStorage.removeItem("activeTenant"); } catch {}
@@ -78,6 +93,7 @@ const Sidebar = () => {
 
   const handleExitTenant = () => {
     setMoreOpen(false);
+    setAvatarMenuOpen(false);
     try { sessionStorage.removeItem("activeTenant"); } catch {}
     navigate("/system-admin");
   };
@@ -103,10 +119,44 @@ const Sidebar = () => {
           </div>
         </Link>
 
-        <div className="mobile-header-actions">
-          <Link to="/profile" className="mobile-avatar-btn" title="Account Settings" aria-label="Account Settings">
+        <div className="mobile-header-actions" ref={avatarWrapRef}>
+          <button
+            type="button"
+            className="mobile-avatar-btn"
+            onClick={() => setAvatarMenuOpen((v) => !v)}
+            title="Account & Logout"
+            aria-label="Account menu"
+            aria-expanded={avatarMenuOpen}
+          >
             {initials}
-          </Link>
+          </button>
+
+          {avatarMenuOpen && (
+            <div className="mobile-avatar-menu" role="menu">
+              <div className="mobile-avatar-menu-head">
+                <strong>{admin.username || "Admin"}</strong>
+                {admin.email && <small>{admin.email}</small>}
+              </div>
+              <Link
+                to="/profile"
+                className="mobile-avatar-menu-item"
+                onClick={() => setAvatarMenuOpen(false)}
+                role="menuitem"
+              >
+                <SettingsIcon size={15} />
+                <span>Account Settings</span>
+              </Link>
+              <button
+                type="button"
+                className="mobile-avatar-menu-item danger"
+                onClick={handleLogout}
+                role="menuitem"
+              >
+                <LogOutIcon size={15} />
+                <span>Logout</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

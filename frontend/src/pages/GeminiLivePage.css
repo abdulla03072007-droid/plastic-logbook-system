@@ -234,6 +234,9 @@
   background: rgba(255, 255, 255, 0.26);
   border-color: rgba(255, 255, 255, 0.45);
 }
+.glp-btn-clear.glp-mobile-opt-toggle {
+  display: none;
+}
 
 /* ── Live Voice / Activity Strip ────────────────────────────────────────────── */
 .glp-status-strip {
@@ -321,10 +324,10 @@
 
 /* Friendly Empty Welcome */
 .glp-empty {
-  margin: auto;
+  margin: 0 auto;
   max-width: 560px;
   text-align: center;
-  padding: 24px 16px;
+  padding: 18px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -333,6 +336,7 @@
 .glp-empty-icon {
   width: 52px;
   height: 52px;
+  flex-shrink: 0;
   border-radius: 14px;
   background: #eef2ff;
   border: 1px solid #e0e7ff;
@@ -932,7 +936,7 @@
     margin-left: auto;
     flex-shrink: 0;
   }
-  .glp-mobile-opt-toggle {
+  .glp-btn-clear.glp-mobile-opt-toggle {
     display: inline-flex;
     align-items: center;
     justify-content: center;

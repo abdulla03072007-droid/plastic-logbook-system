@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import PageHeader from "../components/PageHeader";
 import Toast from "../components/Toast";
 import useToast from "../components/useToast";
-import { UserIcon } from "../components/Icons";
+import { UserIcon, LogOutIcon } from "../components/Icons";
 import { authAPI } from "../services/api";
 import { validateEmail, validateMeaningfulText, validateMobileNumber, validateUpiId } from "../utils/validation";
 import "../styles/Common.css";
 
 function Profile() {
+  const navigate = useNavigate();
   const adminData = (() => {
     try { return JSON.parse(localStorage.getItem("admin") || "{}"); } catch { return {}; }
   })();
@@ -25,6 +27,13 @@ function Profile() {
   });
   const [loading, setLoading] = useState(false);
   const { toasts, addToast, removeToast } = useToast();
+
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("admin");
+    try { sessionStorage.removeItem("activeTenant"); } catch {}
+    navigate("/login", { replace: true });
+  };
 
   useEffect(() => {
     authAPI.getMe()
@@ -156,6 +165,18 @@ function Profile() {
               <span className="badge badge-info">
                 {adminData.isSuperAdmin ? "Super Admin" : "Store Admin"}
               </span>
+
+              <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--card-border)" }}>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-full"
+                  onClick={handleLogout}
+                  style={{ minHeight: 42, justifyContent: "center" }}
+                >
+                  <LogOutIcon size={15} />
+                  <span>Logout</span>
+                </button>
+              </div>
             </div>
 
             <div className="form-card">
