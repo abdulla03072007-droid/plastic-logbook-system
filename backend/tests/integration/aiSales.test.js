@@ -32,7 +32,7 @@ describe("AI itemized voice sales", () => {
       adminId,
       customerName: "Abdul",
       shopName: "Abdul Stores",
-      phoneNumber: "9876543210",
+      phoneNumber: "9840123456",
       address: "Chennai",
       totalDue: 0,
     });

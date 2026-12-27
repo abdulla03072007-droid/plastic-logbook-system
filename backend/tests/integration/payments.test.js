@@ -21,7 +21,7 @@ describe("Payments API - Integration Tests", () => {
       .send({
         customerName: "Ravi",
         shopName: "Ravi Plastics",
-        phoneNumber: "9876543210",
+        phoneNumber: "9840123456",
         address: "Chennai",
       });
 

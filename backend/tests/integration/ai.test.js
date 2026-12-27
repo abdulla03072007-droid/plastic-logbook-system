@@ -83,7 +83,7 @@ describe("AI Assistant API - Integration Tests", () => {
         adminId,
         customerName: "Ramesh Kumar",
         shopName: "Ramesh Plastics",
-        phoneNumber: "9876543210",
+        phoneNumber: "9840111222",
         address: "Main Road",
         totalDue: 4500,
       });
@@ -255,7 +255,7 @@ describe("AI Assistant API - Integration Tests", () => {
         adminId,
         customerName: "Abdulla",
         shopName: "Abdulla Stores",
-        phoneNumber: "9876543210",
+        phoneNumber: "9840111333",
         address: "Chennai",
         totalDue: 500,
       });
@@ -263,7 +263,7 @@ describe("AI Assistant API - Integration Tests", () => {
       const chatRes = await request(app)
         .post("/api/ai/chat")
         .set("Authorization", `Bearer ${token}`)
-        .send({ message: "Add customer abdulla phone 9999999999", language: "en-IN" });
+        .send({ message: "Add customer abdulla phone 9840198765", language: "en-IN" });
 
       expect(chatRes.statusCode).toBe(200);
       expect(chatRes.body.awaitingConfirmation).toBe(false);
@@ -273,7 +273,7 @@ describe("AI Assistant API - Integration Tests", () => {
       const details = {
         customerName: "abdulla",
         shopName: "Other",
-        phoneNumber: "9999999999",
+        phoneNumber: "9840198765",
         address: "Trichy",
       };
       const confirmation = await stageAction("ADD_CUSTOMER", details);
@@ -322,7 +322,7 @@ describe("AI Assistant API - Integration Tests", () => {
         adminId,
         customerName: "Murugan Agencies",
         shopName: "Murugan Shop",
-        phoneNumber: "9876500000",
+        phoneNumber: "9840154321",
         address: "Trichy",
         totalDue: 5000,
       });

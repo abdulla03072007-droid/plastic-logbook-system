@@ -27,7 +27,7 @@ const registerAndLogin = async (username = 'custadmin', password = 'Cust@123') =
 const validCustomer = {
   customerName: 'Rajan Plastics',
   shopName: 'Rajan & Co',
-  phoneNumber: '9876543210',
+  phoneNumber: '9840123456',
   address: '12, Industrial Area, Chennai'
 };
 
@@ -98,7 +98,7 @@ describe('Customers API - Integration Tests', () => {
       await request(app)
         .post('/api/customers/add')
         .set('Authorization', `Bearer ${token}`)
-        .send({ ...validCustomer, customerName: 'Kumar Industries', phoneNumber: '9111111111' });
+        .send({ ...validCustomer, customerName: 'Kumar Industries', phoneNumber: '9840123457' });
     });
 
     it('should return all customers as a plain array', async () => {
